@@ -45,6 +45,10 @@ export function createStoryIndexDao(db) {
       const stats = await ratings.getStatsForStories(items.map((item) => item.id));
       return { items: items.map((item) => ({ ...item, ...stats.get(item.id) })), total };
     },
+    // Vyhledání podle názvu (Command searchStories): část názvu bez ohledu na velikost písmen, nejnovější první.
+    searchByName(query, { pageIndex = 0, pageSize = 20 } = {}) {
+      return this.listPublished({ name: query, limit: pageSize, skip: pageIndex * pageSize });
+    },
     async getRatingStats(id) {
       const exists = await index.findOne({ _id: toObjectId(id), state: 'published' }, { projection: { _id: 1 } });
       return exists ? ratings.getStats(id) : null;
