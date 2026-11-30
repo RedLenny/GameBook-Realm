@@ -16,7 +16,16 @@ export function internalAuth(token, { required = false } = {}) {
   };
 }
 
-// Only the gateway supplies this header, after verifying the signed session.
+const PROFILES = ['Users', 'Authorities'];
+
+// Profiles from the gateway. Unknown values are ignored; every signed-in user has Users,
+// even when the header is missing (calls without profiles, e.g. from older tests).
+export function parsePlayerProfiles(header) {
+  const values = typeof header === 'string' ? header.slice(0, 200).split(',').map((item) => item.trim()) : [];
+  return PROFILES.filter((profile) => profile === 'Users' || values.includes(profile));
+}
+
+// Only the gateway supplies these headers, after verifying the signed session.
 export function gatewayPlayer(token) {
   return [internalAuth(token, { required: true }), (req, _res, next) => {
     const playerId = req.get('x-player-id');
@@ -24,6 +33,7 @@ export function gatewayPlayer(token) {
       return next(new AppError(401, 'NOT_AUTHENTICATED', 'Nejste přihlášen.'));
     }
     req.playerId = playerId;
+    req.playerProfiles = parsePlayerProfiles(req.get('x-player-profiles'));
     next();
   }];
 }

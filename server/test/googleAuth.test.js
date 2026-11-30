@@ -51,7 +51,7 @@ before(async () => {
       },
     },
   };
-  server = createApp({ clients, authRouter: createAuthRouter({ clients, config, oauthClient: google }) }).listen(0);
+  server = createApp({ clients, sessionConfig: config, authRouter: createAuthRouter({ clients, config, oauthClient: google }) }).listen(0);
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}/api`;
 });

@@ -26,7 +26,7 @@ export function mountSceneCreate(router, { stories, scenes, audit, token, writeS
       const { requestId } = req;
       const record = {
         actorId: req.playerId,
-        actorProfiles: ['Users'],
+        actorProfiles: req.playerProfiles,
         operation: OPERATION,
         entityType: 'scene',
         storyId,

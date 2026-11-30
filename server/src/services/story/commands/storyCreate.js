@@ -23,8 +23,8 @@ export function mountStoryCreate(router, { stories, audit, token }) {
       const { name, description = '', genre } = req.dtoIn;
       const record = {
         actorId: req.playerId,
-        // Každý přihlášený uživatel má profil Users. Authorities gateway zatím neurčuje.
-        actorProfiles: ['Users'],
+        // Profiles are resolved by the gateway (Users, possibly Authorities), see gateway/session.js.
+        actorProfiles: req.playerProfiles,
         operation: OPERATION,
         entityType: 'story',
         detail: { name, genre: genre || null },

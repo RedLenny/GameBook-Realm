@@ -52,7 +52,7 @@ export function mountStoryPublish(router, { stories, scenes, audit, indexStory, 
       const { storyId } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorProfiles: ['Users'], operation: OPERATION,
+        actorId: playerId, actorProfiles: req.playerProfiles, operation: OPERATION,
         entityType: 'story', entityId: storyId, storyId, detail: {},
       };
       const notEditable = () => new AppError(409, 'storyNotEditable', 'Publikovat lze jen koncept příběhu.', { storyId });

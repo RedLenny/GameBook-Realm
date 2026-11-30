@@ -26,6 +26,7 @@ export function proxyToService(prefix, client) {
         ...(hasBody && { body: req.body }),
         requestId: req.requestId,
         playerId: req.authenticatedPlayerId,
+        profiles: req.authenticatedProfiles,
         authorization: req.get('authorization'),
         signal: controller.signal,
       });

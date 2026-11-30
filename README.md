@@ -37,6 +37,7 @@ Pro změnu nastavení zkopíruj `.env.example` na `.env` v dané složce. Endpoi
 | `SESSION_SECRET` | server | prázdné | klíč pro podpis session cookie, aspoň 32 znaků |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | server | prázdné | Google OAuth, bez nich `/api/auth` vrací 503 |
 | `FRONTEND_URL` | server | `http://localhost:5173` | kam gateway přesměruje po přihlášení |
+| `AUTHORITIES` | server | prázdné | účty s profilem Authorities (e-maily nebo Google sub, oddělené čárkou), ostatní přihlášení mají profil Users |
 | `CORS_ORIGIN` | server | `http://localhost:5173` | povolené originy, oddělené čárkou |
 | `VITE_USE_MOCK` | client | `false` | `true` nebo `1` zapne mock data |
 | `VITE_API_URL` | client | prázdné | adresa backendu, prázdné znamená relativní `/api` |

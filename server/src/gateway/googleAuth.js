@@ -7,6 +7,7 @@ import { googleAuth } from '../config.js';
 import { AppError, asyncHandler } from '../shared/errors.js';
 import { createAuditClient } from '../shared/auditClient.js';
 import { createUsersStore } from '../store/usersStore.js';
+import { SESSION_COOKIE, SESSION_ISSUER } from './session.js';
 
 /**
  * Login flow (Google OAuth 2.0 / OIDC), system use case "Authentication (Google OAuth)".
@@ -14,8 +15,9 @@ import { createUsersStore } from '../store/usersStore.js';
  *   GET  /api/auth/google           creates state, redirects to Google
  *   GET  /api/auth/google/callback  checks state, exchanges the code, finds or creates the user,
  *                                   writes an audit event, creates the session, redirects to the frontend
- *   POST /api/auth/logout           clears the session
- *   GET  /api/auth/me               TEMPORARY, replaced by "Token verification and profile resolution"
+ *
+ * Session (GET /api/auth/me, POST /api/auth/logout) and its verification are in gateway/session.js,
+ * so they also work without Google configuration.
  *
  * Failures redirect to <frontend>/login?error=<code>:
  *   cancelled      A1 user denied consent
@@ -24,11 +26,10 @@ import { createUsersStore } from '../store/usersStore.js';
  *   invalid_code   A4 invalid or expired authorization code
  */
 
-export const SESSION_COOKIE = 'gr_session';
+export { SESSION_COOKIE };
 const TX_COOKIE = 'gr_oauth_tx';
 const TX_MAX_AGE_MS = 10 * 60 * 1000;
 const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
-const ISSUER = 'gamebook-realm-gateway';
 
 const isConfigured = (config) => ['clientId', 'clientSecret', 'redirectUri', 'sessionSecret']
   .every((key) => Boolean(config[key]));
@@ -38,16 +39,6 @@ const safeEqual = (a, b) => {
   const y = Buffer.from(String(b));
   return x.length === y.length && timingSafeEqual(x, y);
 };
-
-export function readSession(req, config = googleAuth) {
-  const token = req.cookies?.[SESSION_COOKIE];
-  if (!token) return null;
-  try {
-    return jwt.verify(token, config.sessionSecret, { issuer: ISSUER, algorithms: ['HS256'] });
-  } catch {
-    return null;
-  }
-}
 
 export function createAuthRouter({
   clients,
@@ -158,22 +149,11 @@ export function createAuthRouter({
     const session = jwt.sign(
       { sub: user.id, email: user.email, name: user.name, picture: payload.picture },
       config.sessionSecret,
-      { algorithm: 'HS256', issuer: ISSUER, expiresIn: Math.floor(SESSION_MAX_AGE_MS / 1000) },
+      { algorithm: 'HS256', issuer: SESSION_ISSUER, expiresIn: Math.floor(SESSION_MAX_AGE_MS / 1000) },
     );
     res.cookie(SESSION_COOKIE, session, { ...cookieBase, maxAge: SESSION_MAX_AGE_MS });
     return res.redirect(config.frontendUrl);
   }));
-
-  router.post('/logout', (_req, res) => {
-    res.clearCookie(SESSION_COOKIE, cookieBase);
-    res.status(204).end();
-  });
-
-  router.get('/me', (req, res) => {
-    const session = readSession(req, config);
-    if (!session) throw new AppError(401, 'NOT_AUTHENTICATED', 'Nejste přihlášen');
-    res.json({ id: session.sub, email: session.email, name: session.name, picture: session.picture });
-  });
 
   return router;
 }

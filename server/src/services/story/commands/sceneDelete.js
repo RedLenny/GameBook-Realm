@@ -12,7 +12,7 @@ export function mountSceneDelete(router, { stories, scenes, audit, token, writeS
       const { sceneId } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorProfiles: ['Users'], operation: OPERATION,
+        actorId: playerId, actorProfiles: req.playerProfiles, operation: OPERATION,
         entityType: 'scene', entityId: sceneId, storyId: null, detail: {},
       };
       const missingScene = () => new AppError(404, 'sceneNotFound', 'Scéna nebyla nalezena.', { sceneId });
