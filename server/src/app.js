@@ -41,7 +41,7 @@ export function createApp({
   }];
   app.get([
     '/api/stories/story/get', '/api/stories/story/list',
-    '/api/playthroughs/list', '/api/discovery/rating/getStats',
+    '/api/playthroughs/list', '/api/playthroughs/get', '/api/discovery/rating/getStats',
   ], requireSession);
   app.post([
     '/api/stories/story/create', '/api/stories/scene/create', '/api/stories/decision/create',

@@ -21,6 +21,7 @@ import { mountStoryPublish } from './commands/storyPublish.js';
 import { createStoryWriteQueue } from './storyWriteQueue.js';
 
 const choiceInput = z.object({ storyId: objectIdInput, sceneId: objectIdInput, decisionId: objectIdInput });
+const sceneInput = z.object({ storyId: objectIdInput, sceneId: objectIdInput });
 
 function playableScene({ id, name, content, type, decisions }) {
   return { id, name, content, type, decisions: decisions.map(({ id: decisionId, text }) => ({ id: decisionId, text })) };
@@ -87,6 +88,22 @@ export function createStoryApp({
     ]);
     if (!target) throw new AppError(409, 'targetSceneNotFound', 'Cílová scéna nebyla nalezena.');
     res.json({ scene: playableScene(target), sceneCount: counts.get(storyId) });
+  }));
+  // playthrough/getScene (internal, for playthrough/get): the current scene of a playthrough
+  // without targetSceneId, plus the scene count for progress.
+  internal.get('/playthrough/getScene', guard, commandInput(sceneInput, 'query'), asyncHandler(async (req, res) => {
+    const { storyId, sceneId } = req.dtoIn;
+    const story = await storyDao.get(storyId);
+    if (!story) throw new AppError(404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId });
+    if (story.state !== 'published') {
+      throw new AppError(409, 'storyNotPublished', 'Příběh není dostupný pro hraní.', { storyId });
+    }
+    const [scene, counts] = await Promise.all([
+      sceneDao.getInStory(storyId, sceneId),
+      sceneDao.countByStories([storyId]),
+    ]);
+    if (!scene) throw new AppError(404, 'sceneNotFound', 'Aktuální scéna nebyla nalezena.', { sceneId });
+    res.json({ scene: playableScene(scene), sceneCount: counts.get(storyId) });
   }));
   internal.get('/story/publishedPage', guard, commandInput(z.object({ after: objectIdInput.optional() }), 'query'),
     asyncHandler(async (req, res) => {
