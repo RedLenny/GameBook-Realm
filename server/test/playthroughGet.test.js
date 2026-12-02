@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { after, before, test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import { MongoClient, ObjectId } from 'mongodb';
@@ -9,6 +10,7 @@ import { initDatabase } from '../src/db/init.js';
 import { story as seedStory, scenes as seedScenes } from '../src/seed/ztracenyDukaz.js';
 import { createAuditApp } from '../src/services/audit/app.js';
 import { createGameplayApp } from '../src/services/gameplay/app.js';
+import { defaultSceneTimeoutMs } from '../src/services/gameplay/commands/playthroughGet.js';
 import { createStoryApp } from '../src/services/story/app.js';
 import { createServiceClient } from '../src/shared/serviceClient.js';
 
@@ -166,4 +168,64 @@ test('the internal getScene command accepts only service calls', async () => {
   const query = new URLSearchParams({ storyId: seedStory.id, sceneId: s1001.id });
   const res = await fetch(`${storyUrl}/internal/playthrough/getScene?${query}`);
   assert.equal(res.status, 401);
+});
+
+test('a Story Service that accepts the connection and never answers ends as sceneLoadFailed through the gateway', async () => {
+  // Accepts TCP connections and never sends a response.
+  const sockets = new Set();
+  const silent = createServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  silent.listen(0, '127.0.0.1');
+  await once(silent, 'listening');
+  try {
+    const { playthrough: { id } } = await start('silent');
+    // Default timeouts everywhere: gateway -> Gameplay and Gameplay -> Story both 3 s,
+    // playthrough/get gives Story Service only defaultSceneTimeoutMs of it.
+    const hangingStory = createServiceClient({ name: 'story', url: `http://127.0.0.1:${silent.address().port}`, token });
+    const gameplayUrl = await serve(createGameplayApp({ db: db('gameplay'), token, clients: { story: hangingStory, audit: clients.audit } }));
+    const gameplay = createServiceClient({ name: 'gameplay', url: gameplayUrl, token });
+    const viaGateway = await serve(createApp({ clients: { ...clients, gameplay }, sessionConfig: { sessionSecret } }));
+
+    const original = console.error;
+    console.error = () => {};
+    const started = Date.now();
+    try {
+      const res = await fetch(`${viaGateway}/api/playthroughs/get?id=${id}`, { headers: headers('silent') });
+      await expectError(res, 503, 'sceneLoadFailed');
+    } finally {
+      console.error = original;
+    }
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= defaultSceneTimeoutMs - 50, `answered after ${elapsed} ms`);
+    assert.ok(elapsed < 3000, `answered after ${elapsed} ms, the gateway gives up at 3000 ms`);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => silent.close(resolve));
+  }
+});
+
+test('a call can shorten the service timeout but never extend it', async () => {
+  const sockets = new Set();
+  const silent = createServer((socket) => sockets.add(socket));
+  silent.listen(0, '127.0.0.1');
+  await once(silent, 'listening');
+  const url = `http://127.0.0.1:${silent.address().port}`;
+  try {
+    const short = createServiceClient({ name: 'silent', url, token, timeoutMs: 100 });
+    let started = Date.now();
+    await assert.rejects(short.request('/x', { timeoutMs: 5000 }), { code: 'SERVICE_TIMEOUT' });
+    assert.ok(Date.now() - started < 1000);
+
+    const long = createServiceClient({ name: 'silent', url, token, timeoutMs: 5000 });
+    started = Date.now();
+    await assert.rejects(long.request('/x', { timeoutMs: 100 }), { code: 'SERVICE_TIMEOUT' });
+    assert.ok(Date.now() - started < 1000);
+
+    await assert.rejects(long.request('/x', { timeoutMs: 0 }), /Invalid call timeout/);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => silent.close(resolve));
+  }
 });
