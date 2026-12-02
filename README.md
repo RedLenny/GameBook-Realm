@@ -87,3 +87,14 @@ Přihlášení bez Google OAuth: `npm run dev:session -- jan` (autor seedu) nebo
 Klient může běžet nad mock daty, aby šel vyvíjet bez backendu. Implementace jsou v `client/src/api/` (`httpApi.js` a `mockApi.js`). Nový endpoint patří do obou a má vracet stejné chybové hlášky.
 
 Zdroj dat určuje `VITE_USE_MOCK`, zkratka je `npm run dev:client:mock` (soubor `client/.env.mock`). Při vývoji jde zdroj přepnout i checkboxem v aplikaci. Volba platí jen v aktuálním tabu a do jeho zavření má přednost před env. V buildu checkbox není.
+
+## API klient (frontend)
+
+Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo přes `fetch`.
+
+- `loadApi(mock)` z `client/src/api/index.js` vrátí `httpApi` nebo `mockApi`. Oba mají stejné funkce, jednu na příkaz z Command List: `storyCreate`, `storyGet`, `storyList`, `storyPublish`, `sceneCreate`, `sceneUpdate`, `sceneDelete`, `decisionCreate`, `storySearch`, `ratingCreate`, `ratingGetStats`, `playthroughStart`, `playthroughChooseDecision`, `playthroughGet`, `playthroughList`, `getMe`, `logout`, `loginUrl`.
+- Funkce vrací dtoOut příkazu. Poslední nepovinný argument `{ signal }` jde rovnou předat z TanStack Query (`queryFn: ({ signal }) => api.storyGet(id, { signal })`).
+- Chyba je `ApiError` se `status`, `code`, `message` (česká hláška z backendu, jde rovnou zobrazit), `details` a `requestId`. Nedostupný backend má `status` 0 a `code` `NETWORK_ERROR`.
+- `onUnauthorized(listener)` se zavolá při každé odpovědi 401 (session chybí nebo vypršela), např. pro přesměrování na `/login`. `getMe()` při 401 vrací `null` a listener nevolá.
+- Přihlášení přes Google je přesměrování celé stránky: `window.location.assign(api.loginUrl())`.
+- Mock začíná se seed příběhem „Ztracený důkaz“ a přihlášeným hráčem Petr (profily Users a Authorities), data se resetují po obnovení stránky.
