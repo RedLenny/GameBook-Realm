@@ -72,7 +72,15 @@ function UserMenu() {
   const logout = useLogout(() => setAnchor(null));
 
   if (isLoading) return null;
-  if (!user) return <Button variant="contained" component={Link} to={paths.login}>Přihlásit</Button>;
+  // Signed out (or backend down): the data source switch stays reachable next to the sign-in button.
+  if (!user) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <DataSourceSwitch />
+        <Button variant="contained" component={Link} to={paths.login}>Přihlásit</Button>
+      </Box>
+    );
+  }
   return (
     <>
       <IconButton onClick={(event) => setAnchor(event.currentTarget)} aria-label={`Uživatel ${user.name}`} sx={{ p: 0.5 }}>
