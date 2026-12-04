@@ -98,3 +98,13 @@ Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo 
 - `onUnauthorized(listener)` se zavolá při každé odpovědi 401 (session chybí nebo vypršela), např. pro přesměrování na `/login`. `getMe()` při 401 vrací `null` a listener nevolá.
 - Přihlášení přes Google je přesměrování celé stránky: `window.location.assign(api.loginUrl())`.
 - Mock začíná se seed příběhem „Ztracený důkaz“ a přihlášeným hráčem Petr (profily Users a Authorities), data se resetují po obnovení stránky.
+
+## Struktura frontendu (UVE → route → components)
+
+- `client/src/uve/` je kostra aplikace: `routes.jsx` (tabulka rout), `Layout.jsx` (hlavička s navigací a uživatelem), `paths.js` (adresy obrazovek), `AppProviders.jsx` (TanStack Query, MUI téma, API), `useCurrentUser.js` (přihlášený uživatel a jeho profily).
+- `client/src/routes/` má jednu komponentu na obrazovku. Zatím jsou to zástupné stránky s názvem úkolu, který je doplní.
+- Odkazy vždy přes `paths`, např. `<Link to={paths.play(playthrough.id)}>`, ne ručně psanou adresou.
+- API v komponentě: `const { api } = useApi();` a volání přes TanStack Query (`useQuery`, `useMutation`).
+- Nová obrazovka: komponenta v `src/routes/`, adresa v `paths.js` a záznam v `routes.jsx` s `handle.title` (název v záložce prohlížeče). Položka v hlavní navigaci se přidává do `navigation` v `Layout.jsx`, `profile: 'Authorities'` ji skryje ostatním.
+- Vzhled podle wireframů: barvy, písmo a zaoblení jsou v `uve/theme.js` (v komponentách barvy z tématu, např. `color="primary"`, ne vlastní hex kódy). Nadpis stránky přes `PageHeader` (`components/PageHeader.jsx`): `<PageHeader title={scene.name} meta={['Typ: Běžná', 'Příběh: Ztracený důkaz']} actions={…} />`.
+- Drobečková navigace v hlavičce: route má v `routes.jsx` `handle.crumbs` (např. `[{ label: 'Moje příběhy', to: paths.myStories }, { slot: 'story' }]`), obrazovka doplní název příběhu přes `useBreadcrumbSlot('story', story?.name)` z `uve/Breadcrumbs.jsx`.
