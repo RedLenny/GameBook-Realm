@@ -53,7 +53,8 @@ function useLogout(onDone) {
   });
 }
 
-function DataSourceSwitch() {
+// Development only: switch between mock data and the backend (also on the login page).
+export function DataSourceSwitch() {
   const { mock, setMock, canSwitchSource } = useApi();
   if (!canSwitchSource || !setMock) return null;
   return (
