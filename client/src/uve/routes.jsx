@@ -1,7 +1,6 @@
 import { createBrowserRouter, redirect } from 'react-router-dom';
 import RequireAuth from '../components/RequireAuth.jsx';
 import AuditLog from '../routes/AuditLog.jsx';
-import ComponentShowcase from '../routes/ComponentShowcase.jsx';
 import Login from '../routes/Login.jsx';
 import MyPlaythroughs from '../routes/MyPlaythroughs.jsx';
 import MyStories from '../routes/MyStories.jsx';
@@ -51,11 +50,6 @@ export const routes = [{
               path: 'play/:playthroughId', element: <Play />,
               handle: { title: 'Hraní příběhu', crumbs: [catalog, { slot: 'story' }] },
             },
-            // Development only: shared components on sample data (not in the production build).
-            ...(import.meta.env.DEV ? [{
-              path: 'ukazka', element: <ComponentShowcase />,
-              handle: { title: 'Ukázka komponent', crumbs: [myStories, { slot: 'story' }] },
-            }] : []),
             {
               element: <RequireAuth profile="Authorities" />,
               children: [{ path: 'audit', element: <AuditLog />, handle: { title: 'Audit log' } }],

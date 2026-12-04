@@ -14,6 +14,4 @@ export const paths = Object.freeze({
   storyEditor: (storyId) => `/editor/${id(storyId)}`,
   play: (playthroughId) => `/play/${id(playthroughId)}`,
   auditLog: '/audit',
-  // Development only, see routes/ComponentShowcase.jsx.
-  showcase: '/ukazka',
 });

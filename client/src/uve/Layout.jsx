@@ -102,9 +102,6 @@ function UserMenu() {
         </Box>
         <Divider />
         <Box sx={{ px: 2, py: 0.5 }}><DataSourceSwitch /></Box>
-        {import.meta.env.DEV && (
-          <MenuItem component={Link} to={paths.showcase} onClick={() => setAnchor(null)}>Ukázka komponent</MenuItem>
-        )}
         <MenuItem onClick={() => logout.mutate()} disabled={logout.isPending} sx={{ color: 'error.main', fontWeight: 600 }}>
           Odhlásit
         </MenuItem>

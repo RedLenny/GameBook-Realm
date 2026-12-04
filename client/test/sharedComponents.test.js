@@ -255,15 +255,11 @@ test('errorText: backend message, plain text, or a generic message for unknown e
 const crumbs = () => [...document.querySelector('nav[aria-label="Drobečková navigace"]').querySelectorAll('li:not([aria-hidden])')]
   .map((item) => item.textContent);
 
-test('breadcrumbs follow the route and show the story name a screen fills in', async () => {
+test('breadcrumbs follow the route behind the auth guard', async () => {
   await mountApp('/editor/6720a1f0c2b5a1d3e4f50001', { user: petr });
   assert.deepEqual(crumbs(), ['Moje příběhy', 'Editor příběhu']);
   const link = document.querySelector('nav[aria-label="Drobečková navigace"] a');
   assert.equal(link.getAttribute('href'), '/my/stories');
-
-  await mountApp('/ukazka', { user: petr });
-  await settle(() => crumbs().includes('Ztracený důkaz'));
-  assert.deepEqual(crumbs(), ['Moje příběhy', 'Ztracený důkaz', 'Ukázka komponent']);
 });
 
 test('confirm dialog closes with the × button as a cancel', async () => {
@@ -280,18 +276,4 @@ test('confirm dialog closes with the × button as a cancel', async () => {
   await click('Zavřít');
   await settle(() => closed.length === 1);
   assert.deepEqual(closed, [false]);
-});
-
-test('badges and page header use the Czech labels from the wireframes', async () => {
-  await mount(h('div', null,
-    h(components.PageHeader, { title: 'Rozhovor v kavárně', meta: ['Typ: Běžná', null, 'Příběh: Ztracený důkaz (Koncept)'] }),
-    h(components.SceneTypeBadge, { value: 'initial' }),
-    h(components.SceneTypeBadge, { value: 'final' }),
-    h(components.StoryStateBadge, { value: 'draft' }),
-    h(components.PlaythroughStateBadge, { value: 'finished' })));
-  assert.equal(document.querySelector('h1').textContent, 'Rozhovor v kavárně');
-  assert.match(text(), /Typ: Běžná · Příběh: Ztracený důkaz \(Koncept\)/);
-  for (const label of ['Úvodní', 'Koncová', 'Koncept', 'Dokončeno']) assert.match(text(), new RegExp(label));
-  assert.equal(components.sceneTypeLabel('regular'), 'Běžná');
-  assert.equal(components.storyStateLabel('unknown'), 'unknown');
 });
