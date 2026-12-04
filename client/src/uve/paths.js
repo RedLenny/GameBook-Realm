@@ -5,6 +5,8 @@ const id = (value) => encodeURIComponent(String(value));
 export const paths = Object.freeze({
   home: '/',
   login: '/login',
+  // Login that returns the user to `returnTo` (an address inside the app) afterwards.
+  loginFor: (returnTo) => (returnTo && returnTo !== '/' ? `/login?returnTo=${encodeURIComponent(returnTo)}` : '/login'),
   storyLibrary: '/stories',
   story: (storyId) => `/stories/${id(storyId)}`,
   myStories: '/my/stories',
@@ -12,4 +14,6 @@ export const paths = Object.freeze({
   storyEditor: (storyId) => `/editor/${id(storyId)}`,
   play: (playthroughId) => `/play/${id(playthroughId)}`,
   auditLog: '/audit',
+  // Development only, see routes/ComponentShowcase.jsx.
+  showcase: '/ukazka',
 });

@@ -10,7 +10,7 @@ import { useApi } from './ApiContext.jsx';
 import AppBreadcrumbs from './Breadcrumbs.jsx';
 import { paths } from './paths.js';
 import { APP_NAME } from './Root.jsx';
-import { currentUserKey, useCurrentUser } from './useCurrentUser.js';
+import { currentUserKey, signedOutKey, useCurrentUser } from './useCurrentUser.js';
 
 // Main navigation. `profile` hides an item from users without that profile.
 export const navigation = [
@@ -44,9 +44,11 @@ function useLogout(onDone) {
   return useMutation({
     mutationFn: () => api.logout(),
     onSettled: () => {
+      // Marked as an explicit logout: the auth guard then does not add ?returnTo= for the next user.
+      queryClient.setQueryData(signedOutKey, true);
       queryClient.setQueryData(currentUserKey, null);
       onDone?.();
-      navigate(paths.login);
+      navigate(paths.login, { replace: true });
     },
   });
 }
@@ -92,6 +94,9 @@ function UserMenu() {
         </Box>
         <Divider />
         <Box sx={{ px: 2, py: 0.5 }}><DataSourceSwitch /></Box>
+        {import.meta.env.DEV && (
+          <MenuItem component={Link} to={paths.showcase} onClick={() => setAnchor(null)}>Ukázka komponent</MenuItem>
+        )}
         <MenuItem onClick={() => logout.mutate()} disabled={logout.isPending} sx={{ color: 'error.main', fontWeight: 600 }}>
           Odhlásit
         </MenuItem>

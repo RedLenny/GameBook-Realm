@@ -73,12 +73,12 @@ const screens = [
   [() => paths.myPlaythroughs, 'Moje hraní'],
   [() => paths.storyEditor('abc'), 'Editor příběhu'],
   [() => paths.play('abc'), 'Hraní příběhu'],
-  [() => paths.auditLog, 'Audit log'],
+  [() => paths.auditLog, 'Audit log', boss],
 ];
 
 test('every screen renders its heading inside the layout with the navigation', async () => {
-  for (const [path, title] of screens) {
-    const { html } = await render(path());
+  for (const [path, title, user] of screens) {
+    const { html } = await render(path(), user);
     assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`), path());
     assert.match(html, /aria-label="Hlavní navigace"/, `${path()}: navigation`);
     assert.match(html, />Gamebook Realm</, `${path()}: app name`);
@@ -134,7 +134,9 @@ test('an unknown address shows Not found inside the layout', async () => {
 
 test('every route has a tab title and path helpers encode ids', () => {
   const [login, layout] = routes[0].children;
-  const pagesWithoutTitle = layout.children.filter((route) => !route.index && !route.handle?.title);
+  // Pathless routes (the auth guard) only wrap other routes; every page with a path needs a title.
+  const pages = (list) => list.flatMap((route) => (route.path || route.index ? [route] : pages(route.children ?? [])));
+  const pagesWithoutTitle = pages(layout.children).filter((route) => !route.index && !route.handle?.title);
   assert.deepEqual(pagesWithoutTitle, []);
   assert.equal(login.handle.title, 'Přihlášení');
   assert.equal(paths.story('a/b?c'), '/stories/a%2Fb%3Fc');

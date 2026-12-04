@@ -108,3 +108,20 @@ Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo 
 - Nová obrazovka: komponenta v `src/routes/`, adresa v `paths.js` a záznam v `routes.jsx` s `handle.title` (název v záložce prohlížeče). Položka v hlavní navigaci se přidává do `navigation` v `Layout.jsx`, `profile: 'Authorities'` ji skryje ostatním.
 - Vzhled podle wireframů: barvy, písmo a zaoblení jsou v `uve/theme.js` (v komponentách barvy z tématu, např. `color="primary"`, ne vlastní hex kódy). Nadpis stránky přes `PageHeader` (`components/PageHeader.jsx`): `<PageHeader title={scene.name} meta={['Typ: Běžná', 'Příběh: Ztracený důkaz']} actions={…} />`.
 - Drobečková navigace v hlavičce: route má v `routes.jsx` `handle.crumbs` (např. `[{ label: 'Moje příběhy', to: paths.myStories }, { slot: 'story' }]`), obrazovka doplní název příběhu přes `useBreadcrumbSlot('story', story?.name)` z `uve/Breadcrumbs.jsx`.
+
+### Sdílené komponenty (`client/src/components/`)
+
+Import z `../components/index.js`:
+
+- `RequireAuth` (auth guard): v `routes.jsx` obaluje obrazovky pro přihlášené, `<RequireAuth profile="Authorities" />` audit log. Nepřihlášeného pošle na `/login?returnTo=<adresa>`.
+- `Loading`: indikátor načítání, `<Loading label="Načítám příběh…" />`.
+- `ErrorMessage`: chyba s hláškou z backendu a tlačítkem Zkusit znovu, `<ErrorMessage error={error} onRetry={refetch} />`.
+- `QueryState`: načítání a chyba dotazu TanStack Query na jednom místě, `<QueryState query={query}>{(data) => …}</QueryState>`.
+- `ConfirmDialog`: potvrzení akce (mazání, publikace). `onConfirm` může vrátit promise, dialog počká a chybu ukáže v sobě. Pro jednoduché ano/ne stačí `const confirm = useConfirm(); if (await confirm({ title, confirmLabel, destructive: true })) …`.
+- `useMessages()`: krátké zprávy po akci, `messages.success('Scéna byla uložena.')`, `messages.error(error)`.
+
+### Štítky, dialog a ukázka komponent
+
+- `SceneTypeBadge`, `StoryStateBadge`, `PlaythroughStateBadge`: štítky Úvodní/Běžná/Koncová, Koncept/Publikováno, Rozehráno/Dokončeno/Opuštěno, `<SceneTypeBadge value={scene.type} />`.
+- `ConfirmDialog` má `details` (další řádky pod otázkou) a s `destructive` ukáže varovný trojúhelník a červené tlačítko.
+- Ukázka všech komponent pohromadě (jako editor příběhu z wireframu) je při vývoji na `http://localhost:5173/ukazka` (v menu pod avatarem). Do produkčního buildu se nedostane.
