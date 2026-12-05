@@ -35,11 +35,11 @@ export function createApp({
   const requireSession = createSessionMiddleware({ config: sessionConfig, authorities });
   app.get([
     '/api/stories/story/get', '/api/stories/story/list',
-    '/api/playthroughs/list', '/api/playthroughs/get', '/api/discovery/rating/getStats',
+    '/api/playthroughs/list', '/api/discovery/rating/getStats', '/api/discovery/story/search',
   ], requireSession);
   app.post([
     '/api/stories/story/create', '/api/stories/scene/create', '/api/stories/decision/create',
-    '/api/stories/scene/delete', '/api/stories/story/publish',
+    '/api/stories/scene/update', '/api/stories/scene/delete', '/api/stories/story/publish',
     '/api/playthroughs/start', '/api/playthroughs/chooseDecision', '/api/discovery/rating/create',
   ], requireSession);
 

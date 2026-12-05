@@ -17,6 +17,7 @@ import { mountDecisionCreate } from './commands/decisionCreate.js';
 import { mountStoryGet } from './commands/storyGet.js';
 import { mountStoryList } from './commands/storyList.js';
 import { mountSceneDelete } from './commands/sceneDelete.js';
+import { mountSceneUpdate } from './commands/sceneUpdate.js';
 import { mountStoryPublish } from './commands/storyPublish.js';
 import { createStoryWriteQueue } from './storyWriteQueue.js';
 
@@ -38,6 +39,7 @@ export function createStoryApp({
   const edits = { stories: storyDao, scenes: sceneDao, audit, token, writeStory: createStoryWriteQueue() };
   mountSceneCreate(router, edits);
   mountDecisionCreate(router, edits);
+  mountSceneUpdate(router, edits);
   mountSceneDelete(router, edits);
   mountStoryPublish(router, {
     ...edits,

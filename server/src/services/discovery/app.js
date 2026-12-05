@@ -12,6 +12,7 @@ import { createStoryIndexDao } from './dao/storyIndexDao.js';
 import { createRatingDao } from './dao/ratingDao.js';
 import { createAuditClient } from '../../shared/auditClient.js';
 import { mountRatingCreate } from './commands/ratingCreate.js';
+import { mountStorySearch } from './commands/storySearch.js';
 
 export function createDiscoveryApp({ db = serviceDatabase('discovery'), token = serviceToken, clients = createServiceClients(), ...options } = {}) {
   const index = createStoryIndexDao(db);
@@ -33,6 +34,7 @@ export function createDiscoveryApp({ db = serviceDatabase('discovery'), token = 
     audit: createAuditClient(clients.audit, 'discovery'),
     token,
   });
+  mountStorySearch(router, { index, token });
   internal.post('/storyIndex/create', guard, commandInput(byStory, 'body'), asyncHandler(async (req, res) => {
     const { storyId } = req.dtoIn;
     const { itemList } = await lookup(storyId, req.requestId);
