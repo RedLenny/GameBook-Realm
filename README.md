@@ -87,3 +87,35 @@ Přihlášení bez Google OAuth: `npm run dev:session -- jan` (autor seedu) nebo
 Klient může běžet nad mock daty, aby šel vyvíjet bez backendu. Implementace jsou v `client/src/api/` (`httpApi.js` a `mockApi.js`). Nový endpoint patří do obou a má vracet stejné chybové hlášky.
 
 Zdroj dat určuje `VITE_USE_MOCK`, zkratka je `npm run dev:client:mock` (soubor `client/.env.mock`). Při vývoji jde zdroj přepnout i checkboxem v aplikaci. Volba platí jen v aktuálním tabu a do jeho zavření má přednost před env. V buildu checkbox není.
+
+## API klient (frontend)
+
+Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo přes `fetch`.
+
+- `loadApi(mock)` z `client/src/api/index.js` vrátí `httpApi` nebo `mockApi`. Oba mají stejné funkce, jednu na příkaz z Command List: `storyCreate`, `storyGet`, `storyList`, `storyPublish`, `sceneCreate`, `sceneUpdate`, `sceneDelete`, `decisionCreate`, `storySearch`, `ratingCreate`, `ratingGetStats`, `playthroughStart`, `playthroughChooseDecision`, `playthroughGet`, `playthroughList`, `getMe`, `logout`, `loginUrl`.
+- Funkce vrací dtoOut příkazu. Poslední nepovinný argument `{ signal }` jde rovnou předat z TanStack Query (`queryFn: ({ signal }) => api.storyGet(id, { signal })`).
+- Chyba je `ApiError` se `status`, `code`, `message` (česká hláška z backendu, jde rovnou zobrazit), `details` a `requestId`. Nedostupný backend má `status` 0 a `code` `NETWORK_ERROR`.
+- `onUnauthorized(listener)` se zavolá při každé odpovědi 401 (session chybí nebo vypršela), např. pro přesměrování na `/login`. `getMe()` při 401 vrací `null` a listener nevolá.
+- Přihlášení přes Google je přesměrování celé stránky: `window.location.assign(api.loginUrl())`.
+- Mock začíná se seed příběhem „Ztracený důkaz“ a přihlášeným hráčem Petr (profily Users a Authorities), data se resetují po obnovení stránky.
+
+## Struktura frontendu (UVE → route → components)
+
+- `client/src/uve/` je kostra aplikace: `routes.jsx` (tabulka rout), `Layout.jsx` (hlavička s navigací a uživatelem), `paths.js` (adresy obrazovek), `AppProviders.jsx` (TanStack Query, MUI téma, API), `useCurrentUser.js` (přihlášený uživatel a jeho profily).
+- `client/src/routes/` má jednu komponentu na obrazovku. Zatím jsou to zástupné stránky s názvem úkolu, který je doplní.
+- Odkazy vždy přes `paths`, např. `<Link to={paths.play(playthrough.id)}>`, ne ručně psanou adresou.
+- API v komponentě: `const { api } = useApi();` a volání přes TanStack Query (`useQuery`, `useMutation`).
+- Nová obrazovka: komponenta v `src/routes/`, adresa v `paths.js` a záznam v `routes.jsx` s `handle.title` (název v záložce prohlížeče). Položka v hlavní navigaci se přidává do `navigation` v `Layout.jsx`, `profile: 'Authorities'` ji skryje ostatním.
+- Vzhled podle wireframů: barvy, písmo a zaoblení jsou v `uve/theme.js` (v komponentách barvy z tématu, např. `color="primary"`, ne vlastní hex kódy). Nadpis stránky přes `PageHeader` (`components/PageHeader.jsx`): `<PageHeader title={scene.name} meta={['Typ: Běžná', 'Příběh: Ztracený důkaz']} actions={…} />`.
+- Drobečková navigace v hlavičce: route má v `routes.jsx` `handle.crumbs` (např. `[{ label: 'Moje příběhy', to: paths.myStories }, { slot: 'story' }]`), obrazovka doplní název příběhu přes `useBreadcrumbSlot('story', story?.name)` z `uve/Breadcrumbs.jsx`.
+
+### Sdílené komponenty (`client/src/components/`)
+
+Import z `../components/index.js`:
+
+- `RequireAuth` (auth guard): v `routes.jsx` obaluje obrazovky pro přihlášené, `<RequireAuth profile="Authorities" />` audit log. Nepřihlášeného pošle na `/login?returnTo=<adresa>`.
+- `Loading`: indikátor načítání, `<Loading label="Načítám příběh…" />`.
+- `ErrorMessage`: chyba s hláškou z backendu a tlačítkem Zkusit znovu, `<ErrorMessage error={error} onRetry={refetch} />`.
+- `QueryState`: načítání a chyba dotazu TanStack Query na jednom místě, `<QueryState query={query}>{(data) => …}</QueryState>`.
+- `ConfirmDialog`: potvrzení akce (mazání, publikace). `details` jsou další řádky pod otázkou, `destructive` ukáže varovný trojúhelník a červené tlačítko. `onConfirm` může vrátit promise, dialog počká a chybu ukáže v sobě. Pro jednoduché ano/ne stačí `const confirm = useConfirm(); if (await confirm({ title, confirmLabel, destructive: true })) …`.
+- `useMessages()`: krátké zprávy po akci, `messages.success('Scéna byla uložena.')`, `messages.error(error)`.
