@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { after, before, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { createApp } from '../../server/src/app.js';
+
+// FE API client: requests through the gateway, error contract, 401 handling and the mock.
+let backend;
+let vite;
+let client;
+let httpApi;
+let mockApi;
+let calls;
+const realFetch = globalThis.fetch;
+
+before(async () => {
+  backend = createApp().listen(0);
+  await once(backend, 'listening');
+  process.env.VITE_API_URL = `http://127.0.0.1:${backend.address().port}`;
+  vite = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    configFile: false,
+    appType: 'custom',
+    logLevel: 'silent',
+    server: { middlewareMode: true, hmr: false, watch: null },
+  });
+  client = await vite.ssrLoadModule('/src/api/apiClient.js');
+  httpApi = await vite.ssrLoadModule('/src/api/httpApi.js');
+  mockApi = await vite.ssrLoadModule('/src/api/mockApi.js');
+});
+
+after(async () => {
+  globalThis.fetch = realFetch;
+  await vite.close();
+  backend.close();
+});
+
+beforeEach(() => {
+  globalThis.fetch = realFetch;
+  calls = [];
+});
+
+// Replaces fetch with one that records the call and answers with the given response.
+function respond(status, body, { raw } = {}) {
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return new Response(raw ?? (body === undefined ? null : JSON.stringify(body)), {
+      status, headers: { 'content-type': 'application/json' },
+    });
+  };
+}
+const caught = (promise) => promise.then(() => assert.fail('the call should fail'), (error) => error);
+
+test('GET sends the session cookie and builds the query without empty values', async () => {
+  respond(200, { itemList: [] });
+  await httpApi.storyList({ state: 'draft', pageIndex: 0, pageSize: undefined });
+  const [{ url, init }] = calls;
+  assert.equal(url, `${process.env.VITE_API_URL}/api/stories/story/list?state=draft&pageIndex=0`);
+  assert.equal(init.method, 'GET');
+  assert.equal(init.credentials, 'include');
+  assert.equal(init.body, undefined);
+  assert.equal(init.headers['content-type'], undefined);
+});
+
+test('POST sends JSON with only the command fields', async () => {
+  respond(201, { scene: {} });
+  await httpApi.decisionCreate({ sceneId: 's', text: 'Jít', targetSceneId: 't', extra: 'x' });
+  const [{ url, init }] = calls;
+  assert.ok(url.endsWith('/api/stories/decision/create'));
+  assert.equal(init.method, 'POST');
+  assert.equal(init.headers['content-type'], 'application/json');
+  assert.deepEqual(JSON.parse(init.body), { sceneId: 's', text: 'Jít', targetSceneId: 't' });
+});
+
+test('the gateway error contract becomes ApiError', async () => {
+  respond(409, { error: 'Hráč už má tento příběh rozehraný.', code: 'playthroughInProgress', details: { playthroughId: 'p1' }, requestId: 'r1' });
+  const error = await caught(httpApi.playthroughStart({ storyId: 'abc' }));
+  assert.ok(error instanceof client.ApiError);
+  assert.ok(client.isApiError(error));
+  assert.deepEqual(
+    { status: error.status, code: error.code, message: error.message, details: error.details, requestId: error.requestId },
+    { status: 409, code: 'playthroughInProgress', message: 'Hráč už má tento příběh rozehraný.', details: { playthroughId: 'p1' }, requestId: 'r1' },
+  );
+  assert.deepEqual(JSON.parse(calls[0].init.body), { storyId: 'abc', restart: false });
+});
+
+test('unreachable backend, 5xx without a body and invalid JSON have clear errors', async () => {
+  globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+  let error = await caught(httpApi.storyGet('x'));
+  assert.deepEqual([error.status, error.code, error.message], [0, 'NETWORK_ERROR', 'Backend není dostupný']);
+
+  respond(502, undefined, { raw: '<html>Bad gateway</html>' });
+  error = await caught(httpApi.storyGet('x'));
+  assert.deepEqual([error.status, error.code, error.message], [502, 'SERVICE_UNAVAILABLE', 'Backend není dostupný']);
+
+  respond(200, undefined, { raw: 'not json' });
+  error = await caught(httpApi.storyGet('x'));
+  assert.equal(error.code, 'INVALID_RESPONSE');
+
+  respond(204);
+  assert.equal(await httpApi.logout(), null);
+});
+
+test('a cancelled request is not reported as a backend failure', async () => {
+  globalThis.fetch = async (_url, init) => {
+    await new Promise((resolve) => init.signal.addEventListener('abort', resolve));
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  };
+  const controller = new AbortController();
+  const pending = caught(httpApi.playthroughGet('x', { signal: controller.signal }));
+  controller.abort();
+  assert.equal((await pending).name, 'AbortError');
+});
+
+test('401 notifies onUnauthorized listeners, getMe returns null without notifying', async () => {
+  const seen = [];
+  const unsubscribe = client.onUnauthorized((error) => seen.push(error.code));
+  try {
+    respond(401, { error: 'Nejste přihlášen.', code: 'NOT_AUTHENTICATED' });
+    assert.equal(await httpApi.getMe(), null);
+    assert.deepEqual(seen, []);
+
+    await caught(httpApi.playthroughList());
+    assert.deepEqual(seen, ['NOT_AUTHENTICATED']);
+  } finally {
+    unsubscribe();
+  }
+  await caught(httpApi.playthroughList());
+  assert.equal(seen.length, 1, 'no call after unsubscribe');
+});
+
+test('through the real gateway: a command without a session is 401 NOT_AUTHENTICATED', async () => {
+  const seen = [];
+  const unsubscribe = client.onUnauthorized((error) => seen.push(error.status));
+  try {
+    const error = await caught(httpApi.storyGet('6720a1f0c2b5a1d3e4f50001'));
+    assert.equal(error.status, 401);
+    assert.equal(error.code, 'NOT_AUTHENTICATED');
+    assert.deepEqual(seen, [401]);
+  } finally {
+    unsubscribe();
+  }
+  assert.equal(httpApi.loginUrl(), `${process.env.VITE_API_URL}/api/auth/google`);
+});
+
+test('mock: search, play to the end, read the playthrough and rate', async () => {
+  const me = await mockApi.getMe();
+  assert.equal(me.name, 'Petr');
+  assert.deepEqual(me.profileList, ['Users', 'Authorities']);
+
+  const found = await mockApi.storySearch({ query: 'důkaz' });
+  assert.equal(found.pageInfo.total, 1);
+  const [{ id: storyId }] = found.itemList;
+
+  const started = await mockApi.playthroughStart({ storyId });
+  const { id } = started.playthrough;
+  assert.equal(started.currentScene.decisionList.length, 2);
+  assert.ok(started.currentScene.decisionList.every((decision) => !('targetSceneId' in decision)));
+  const again = await caught(mockApi.playthroughStart({ storyId }));
+  assert.deepEqual([again.status, again.code, again.details], [409, 'playthroughInProgress', { playthroughId: id }]);
+
+  const read = await mockApi.playthroughGet(id);
+  assert.deepEqual(read.currentScene, started.currentScene);
+  assert.equal((await mockApi.playthroughList()).pageInfo.total, 1);
+
+  const early = await caught(mockApi.ratingCreate({ playthroughId: id, stars: 4 }));
+  assert.equal(early.code, 'playthroughNotFinished');
+
+  let step = started;
+  while (step.playthrough.state === 'inProgress') {
+    step = await mockApi.playthroughChooseDecision({ playthroughId: id, decisionId: step.currentScene.decisionList[0].id });
+  }
+  assert.equal(step.currentScene.type, 'final');
+  assert.deepEqual(step.currentScene.decisionList, []);
+  assert.equal((await mockApi.playthroughGet(id)).playthrough.state, 'finished');
+
+  const rated = await mockApi.ratingCreate({ playthroughId: id, stars: 4 });
+  assert.deepEqual([rated.rating.stars, rated.averageRating, rated.ratingCount], [4, 4, 1]);
+  assert.equal((await caught(mockApi.ratingCreate({ playthroughId: id, stars: 5 }))).code, 'ratingAlreadyExists');
+  assert.equal((await mockApi.ratingGetStats(storyId)).ratingCount, 1);
+});
+
+test('mock: create a story, publish it and the author cannot rate it', async () => {
+  const { story } = await mockApi.storyCreate({ name: '  Nový příběh  ' });
+  assert.equal(story.name, 'Nový příběh');
+  assert.equal((await caught(mockApi.storyPublish(story.id))).code, 'invalidInitialSceneCount');
+
+  const { scene: start } = await mockApi.sceneCreate({ storyId: story.id, name: 'Začátek', content: 'Text', type: 'initial' });
+  const { scene: end } = await mockApi.sceneCreate({ storyId: story.id, name: 'Konec', content: 'Text', type: 'final' });
+  assert.equal((await caught(mockApi.decisionCreate({ sceneId: end.id, text: 'Zpět', targetSceneId: start.id }))).code,
+    'finalSceneDecisionForbidden');
+  await mockApi.decisionCreate({ sceneId: start.id, text: 'Dál', targetSceneId: end.id });
+  assert.equal((await caught(mockApi.sceneUpdate({ id: start.id, name: 'Z', content: 'T', type: 'final' }))).code,
+    'finalSceneHasDecisions');
+  assert.equal((await caught(mockApi.sceneDelete(start.id))).code, 'initialSceneDeleteForbidden');
+
+  const draft = await mockApi.storyGet(story.id);
+  assert.equal(draft.sceneList.length, 2);
+  assert.equal((await mockApi.storyList({ state: 'draft' })).pageInfo.total, 1);
+
+  assert.equal((await mockApi.storyPublish(story.id)).story.state, 'published');
+  const notEditable = await caught(mockApi.sceneCreate({ storyId: story.id, name: 'X', content: 'Y', type: 'regular' }));
+  assert.deepEqual([notEditable.status, notEditable.code], [409, 'storyNotEditable']);
+
+  const { playthrough } = await mockApi.playthroughStart({ storyId: story.id });
+  await mockApi.playthroughChooseDecision({ playthroughId: playthrough.id, decisionId: (await mockApi.playthroughGet(playthrough.id)).currentScene.decisionList[0].id });
+  assert.equal((await caught(mockApi.ratingCreate({ playthroughId: playthrough.id, stars: 5 }))).code, 'ownStoryRatingForbidden');
+});
+
+test('mock: invalid input, unknown ids and logout behave like the backend', async () => {
+  const invalid = await caught(mockApi.storyGet('abc'));
+  assert.deepEqual([invalid.status, invalid.code, invalid.message], [400, 'invalidDtoIn', 'DtoIn není platný.']);
+  const missing = await caught(mockApi.playthroughGet('aaaaaaaaaaaaaaaaaaaaaaaa'));
+  assert.deepEqual([missing.status, missing.code, missing.message], [404, 'playthroughNotFound', 'Hraní nebylo nalezeno.']);
+  assert.ok(missing instanceof client.ApiError);
+
+  await mockApi.logout();
+  assert.equal(await mockApi.getMe(), null);
+  const signedOut = await caught(mockApi.storyList());
+  assert.deepEqual([signedOut.status, signedOut.code], [401, 'NOT_AUTHENTICATED']);
+  mockApi.loginUrl();
+  assert.equal((await mockApi.getMe()).name, 'Petr');
+});

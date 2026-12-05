@@ -1,33 +1,63 @@
 import { API_URL } from '../config.js';
+import { apiRequest } from './apiClient.js';
 
-async function request(path, { body, ...options } = {}) {
-  let res;
+// Backend commands, one function per command (Application Model → Command List).
+// Every function returns the command's dtoOut and throws ApiError on failure.
+// The last argument { signal } is optional (e.g. for TanStack Query).
+// mockApi.js exports the same functions and throws the same errors.
+
+const get = (path, query, { signal } = {}) => apiRequest(path, { query, signal });
+const post = (path, body, { signal } = {}) => apiRequest(path, { method: 'POST', body, signal });
+
+// --- Template items (used by the current App.jsx, will be removed with the UVE layout) ---
+export const listItems = () => apiRequest('/items');
+export const createItem = (name) => apiRequest('/items', { method: 'POST', body: { name } });
+export const deleteItem = (id) => apiRequest(`/items/${id}`, { method: 'DELETE' });
+
+// --- Authentication ---
+// Google login is a full page redirect, not a fetch: window.location.assign(loginUrl()).
+export const loginUrl = () => `${API_URL}/api/auth/google`;
+
+// Signed-in user { id, name, email, picture, profileList, sessionExpiresAt }, or null when not signed in.
+export async function getMe(options = {}) {
   try {
-    res = await fetch(`${API_URL}/api${path}`, {
-      ...options,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body,
-    });
-  } catch {
-    throw new Error('Backend není dostupný');
+    return await apiRequest('/auth/me', { signal: options.signal, notifyOn401: false });
+  } catch (error) {
+    if (error.status === 401) return null;
+    throw error;
   }
-
-  if (res.status === 204) return null;
-
-  const data = await res.json().catch(() => null);
-
-  if (!res.ok) {
-    if (data?.error) throw new Error(data.error);
-    throw new Error(res.status >= 500 ? 'Backend není dostupný' : `Chyba ${res.status}`);
-  }
-  if (data === null) throw new Error('Neplatná odpověď serveru');
-
-  return data;
 }
+export const logout = (options) => post('/auth/logout', undefined, options);
 
-export const listItems = () => request('/items');
+// --- Story Service (/api/stories) ---
+export const storyCreate = ({ name, description, genre }, options) =>
+  post('/stories/story/create', { name, description, genre }, options);
+export const storyGet = (id, options) => get('/stories/story/get', { id }, options);
+export const storyList = ({ state, pageIndex, pageSize } = {}, options) =>
+  get('/stories/story/list', { state, pageIndex, pageSize }, options);
+export const storyPublish = (storyId, options) => post('/stories/story/publish', { storyId }, options);
+export const sceneCreate = ({ storyId, name, content, type }, options) =>
+  post('/stories/scene/create', { storyId, name, content, type }, options);
+// Backend in feature/edit-scene-search-stories.
+export const sceneUpdate = ({ id, name, content, type }, options) =>
+  post('/stories/scene/update', { id, name, content, type }, options);
+export const sceneDelete = (sceneId, options) => post('/stories/scene/delete', { sceneId }, options);
+export const decisionCreate = ({ sceneId, text, targetSceneId }, options) =>
+  post('/stories/decision/create', { sceneId, text, targetSceneId }, options);
 
-export const createItem = (name) =>
-  request('/items', { method: 'POST', body: JSON.stringify({ name }) });
+// --- Discovery Service (/api/discovery) ---
+// Backend in feature/edit-scene-search-stories.
+export const storySearch = ({ query, pageIndex, pageSize } = {}, options) =>
+  get('/discovery/story/search', { query, pageIndex, pageSize }, options);
+export const ratingCreate = ({ playthroughId, stars }, options) =>
+  post('/discovery/rating/create', { playthroughId, stars }, options);
+export const ratingGetStats = (storyId, options) => get('/discovery/rating/getStats', { storyId }, options);
 
-export const deleteItem = (id) => request(`/items/${id}`, { method: 'DELETE' });
+// --- Gameplay Service (/api/playthroughs) ---
+export const playthroughStart = ({ storyId, restart = false }, options) =>
+  post('/playthroughs/start', { storyId, restart }, options);
+export const playthroughChooseDecision = ({ playthroughId, decisionId }, options) =>
+  post('/playthroughs/chooseDecision', { playthroughId, decisionId }, options);
+export const playthroughGet = (id, options) => get('/playthroughs/get', { id }, options);
+export const playthroughList = ({ state, pageIndex, pageSize } = {}, options) =>
+  get('/playthroughs/list', { state, pageIndex, pageSize }, options);

@@ -12,6 +12,7 @@ import { createPlaythroughDao } from './dao/playthroughDao.js';
 import { mountPlaythroughGetFinished } from './commands/playthroughGetFinished.js';
 import { mountPlaythroughStart } from './commands/playthroughStart.js';
 import { mountPlaythroughChooseDecision } from './commands/playthroughChooseDecision.js';
+import { mountPlaythroughGet } from './commands/playthroughGet.js';
 import { createAuditClient } from '../../shared/auditClient.js';
 
 const listInput = pageInput.extend({
@@ -19,7 +20,9 @@ const listInput = pageInput.extend({
   state: z.enum(['inProgress', 'finished']).default('inProgress'),
 });
 
-export function createGameplayApp({ db = serviceDatabase('gameplay'), token = serviceToken, clients = createServiceClients(), ...options } = {}) {
+export function createGameplayApp({
+  db = serviceDatabase('gameplay'), token = serviceToken, clients = createServiceClients(), sceneTimeoutMs, ...options
+} = {}) {
   const router = Router();
   const playthroughs = createPlaythroughDao(db);
   const internal = Router();
@@ -27,6 +30,7 @@ export function createGameplayApp({ db = serviceDatabase('gameplay'), token = se
   const audit = createAuditClient(clients.audit, 'gameplay');
   mountPlaythroughStart(router, { playthroughs, storyClient: clients.story, audit, token });
   mountPlaythroughChooseDecision(router, { playthroughs, storyClient: clients.story, audit, token });
+  mountPlaythroughGet(router, { playthroughs, storyClient: clients.story, token, sceneTimeoutMs });
   router.get('/list', gatewayPlayer(token), commandInput(listInput, 'query'), asyncHandler(async (req, res) => {
     const { state } = req.dtoIn;
     const { pageIndex, pageSize } = req.dtoIn.pageInfo ?? req.dtoIn;
