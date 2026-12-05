@@ -119,3 +119,11 @@ Import z `../components/index.js`:
 - `QueryState`: načítání a chyba dotazu TanStack Query na jednom místě, `<QueryState query={query}>{(data) => …}</QueryState>`.
 - `ConfirmDialog`: potvrzení akce (mazání, publikace). `details` jsou další řádky pod otázkou, `destructive` ukáže varovný trojúhelník a červené tlačítko. `onConfirm` může vrátit promise, dialog počká a chybu ukáže v sobě. Pro jednoduché ano/ne stačí `const confirm = useConfirm(); if (await confirm({ title, confirmLabel, destructive: true })) …`.
 - `useMessages()`: krátké zprávy po akci, `messages.success('Scéna byla uložena.')`, `messages.error(error)`.
+
+### Přihlášení a session (`routes/Login.jsx`, `uve/SessionHandler.jsx`, `uve/session.js`)
+
+- Tlačítko „Přihlásit se účtem Google“ přesměruje celou stránku na `/api/auth/google`. S mock daty se rovnou přihlásí testovací uživatel.
+- Chyby z gateway přijdou jako `/login?error=<kód>` a stránka ukáže hlášku: `cancelled` (A1), `google_error` (A2), `invalid_state` (A3), `invalid_code` (A4).
+- `?returnTo=` přidá auth guard. Před odchodem na Google se adresa uloží do `sessionStorage` a po návratu se otevře. Povolené jsou jen adresy uvnitř aplikace.
+- Když jakékoli volání API vrátí 401, nebo nastane `sessionExpiresAt`, uživatel se odhlásí a dostane se na přihlášení s hláškou, že platnost vypršela. Po přihlášení se vrátí, kde byl.
+- Bez Google účtu jde session pro vývoj vytvořit přes `npm run dev:session -- <jméno>`.
