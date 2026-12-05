@@ -1,7 +1,7 @@
 // Session cookie pro lokální vývoj bez Google OAuth: `npm run dev:session -- [jan|petr|<googleSub>]`.
 import jwt from 'jsonwebtoken';
-import { googleAuth, port } from '../src/config.js';
-import { SESSION_COOKIE } from '../src/gateway/googleAuth.js';
+import { authorities, googleAuth, port } from '../src/config.js';
+import { resolveProfiles, SESSION_COOKIE, SESSION_ISSUER } from '../src/gateway/session.js';
 import { AUTHOR_ID } from '../src/seed/ztracenyDukaz.js';
 
 // Jan je autor seedu „Ztracený důkaz“, Petr hráč.
@@ -24,11 +24,16 @@ if (googleAuth.sessionSecret.length < 32) {
 const token = jwt.sign(
   { sub: user.sub, email: user.email, name: user.name },
   googleAuth.sessionSecret,
-  { algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '8h' },
+  { algorithm: 'HS256', issuer: SESSION_ISSUER, expiresIn: '8h' },
 );
 const cookie = `${SESSION_COOKIE}=${token}`;
 
-console.log(`Session pro ${user.name} (sub ${user.sub}), platí 8 hodin.\n`);
+const profiles = resolveProfiles(user, authorities);
+console.log(`Session pro ${user.name} (sub ${user.sub}), profily ${profiles.join(', ')}, platí 8 hodin.`);
+if (!profiles.includes('Authorities')) {
+  console.log(`Profil Authorities: přidej ${user.email} nebo ${user.sub} do AUTHORITIES v server/.env.`);
+}
+console.log();
 console.log(`Cookie:\n${cookie}\n`);
 console.log(`curl:\ncurl -H "Cookie: ${cookie}" http://localhost:${port}/api/playthroughs/list\n`);
 console.log('Prohlížeč (konzole na http://localhost:5173, jde přes Vite proxy):');

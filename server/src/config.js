@@ -57,3 +57,18 @@ export const googleAuth = {
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
   secureCookies: process.env.NODE_ENV === 'production',
 };
+
+// Authorities profile (e.g. reading the audit log): accounts from AUTHORITIES, e-mails or Google sub
+// separated by commas. Every signed-in user has the Users profile. See gateway/session.js.
+export function parseAuthorities(value = '') {
+  const emails = new Set();
+  const subjects = new Set();
+  for (const entry of value.split(',').map((item) => item.trim()).filter(Boolean)) {
+    if (/^[^\s@,]+@[^\s@,]+$/.test(entry)) emails.add(entry.toLowerCase());
+    else if (/^[a-zA-Z0-9_-]{1,200}$/.test(entry)) subjects.add(entry);
+    else throw new Error(`AUTHORITIES contains an invalid entry: ${entry}`);
+  }
+  return { emails, subjects };
+}
+
+export const authorities = parseAuthorities(process.env.AUTHORITIES);

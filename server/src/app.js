@@ -1,7 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import cookieParser from 'cookie-parser';
-import { corsOrigins, googleAuth } from './config.js';
+import { authorities as authorityConfig, corsOrigins, googleAuth } from './config.js';
 import healthRouter from './routes/health.js';
 import createItemsRouter from './routes/items.js';
 import { createItemsStore } from './store/itemsStore.js';
@@ -9,13 +8,14 @@ import { createHttpApp, finishHttpApp } from './shared/httpApp.js';
 import { createServiceClients } from './shared/serviceClients.js';
 import { readiness } from './shared/readiness.js';
 import { proxyToService } from './gateway/proxy.js';
-import { createAuthRouter, readSession } from './gateway/googleAuth.js';
-import { AppError } from './shared/errors.js';
+import { createAuthRouter } from './gateway/googleAuth.js';
+import { createSessionMiddleware, createSessionRouter } from './gateway/session.js';
 
 export function createApp({
   itemsStore = createItemsStore(),
   clients = createServiceClients(),
   sessionConfig = googleAuth,
+  authorities = authorityConfig,
   authRouter = createAuthRouter({ clients, config: sessionConfig }),
 } = {}) {
   const app = createHttpApp();
@@ -26,19 +26,13 @@ export function createApp({
   app.use('/api/health', healthRouter);
   app.get('/api/ready', readiness('gateway', ['story', 'gameplay', 'discovery', 'audit'], clients));
   app.use('/api/items', createItemsRouter(itemsStore));
+  // /me and /logout first: they work without Google configuration (authRouter then answers 503).
+  app.use('/api/auth', createSessionRouter({ config: sessionConfig, authorities }));
   app.use('/api/auth', authRouter);
 
-  // Příkazy, které potřebují přihlášeného uživatele. Gateway ověří session
-  // a službě předá jeho id v hlavičce x-player-id (viz proxyToService).
-  const requireSession = [cookieParser(), (req, res, next) => {
-    res.set('Cache-Control', 'private, no-store');
-    const session = readSession(req, sessionConfig);
-    if (typeof session?.sub !== 'string' || !/^[a-zA-Z0-9_-]{1,200}$/.test(session.sub)) {
-      return next(new AppError(401, 'NOT_AUTHENTICATED', 'Nejste přihlášen.'));
-    }
-    req.authenticatedPlayerId = session.sub;
-    next();
-  }];
+  // Commands that need a signed-in user. The gateway verifies the session, resolves the profiles
+  // and passes the id and profiles to the service in x-player-id and x-player-profiles (see proxyToService).
+  const requireSession = createSessionMiddleware({ config: sessionConfig, authorities });
   app.get([
     '/api/stories/story/get', '/api/stories/story/list',
     '/api/playthroughs/list', '/api/playthroughs/get', '/api/discovery/rating/getStats',

@@ -22,7 +22,7 @@ export function mountDecisionCreate(router, { stories, scenes, audit, token, wri
       const { requestId } = req;
       const record = {
         actorId: req.playerId,
-        actorProfiles: ['Users'],
+        actorProfiles: req.playerProfiles,
         operation: OPERATION,
         entityType: 'decision',
         storyId: null,
