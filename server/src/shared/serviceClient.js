@@ -32,7 +32,9 @@ export function createServiceClient({ name, url, timeoutMs = 3000, token = '', f
   }
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error('Invalid service timeout');
 
-  async function send(path, { method = 'GET', body, requestId, playerId, authorization, signal } = {}) {
+  async function send(path, {
+    method = 'GET', body, requestId, playerId, authorization, signal, timeoutMs: callTimeoutMs,
+  } = {}) {
     // Only a fixed, configured service may be contacted. Callers cannot override the origin.
     if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
       throw new Error('Service path must be an absolute path, not a URL');
@@ -40,7 +42,11 @@ export function createServiceClient({ name, url, timeoutMs = 3000, token = '', f
     const target = new URL(path, origin);
     if (target.origin !== origin.origin) throw new Error('Invalid service origin');
 
-    const timeout = AbortSignal.timeout(timeoutMs);
+    // A call may only shorten the client's timeout, e.g. to answer before the gateway gives up.
+    if (callTimeoutMs !== undefined && (!Number.isSafeInteger(callTimeoutMs) || callTimeoutMs <= 0)) {
+      throw new Error('Invalid call timeout');
+    }
+    const timeout = AbortSignal.timeout(Math.min(timeoutMs, callTimeoutMs ?? timeoutMs));
     const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
     try {
       const response = await fetchImpl(target, {
