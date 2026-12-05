@@ -1,12 +1,84 @@
-import { mockItems } from '../mocks/data.js';
+import { mockItems, mockScenes, mockStories, mockUser } from '../mocks/data.js';
+import { ApiError } from './apiClient.js';
+
+// In-memory backend for `npm run dev:client:mock`. Same exports, dtoOut shapes, error codes and
+// messages as httpApi.js, so screens can be built without the backend running.
+// Data starts from the seed story „Ztracený důkaz“ and resets on page reload.
 
 const MAX_NAME_LENGTH = 200;
+const delay = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
+const clone = (value) => structuredClone(value);
+const now = () => new Date().toISOString();
+let counter = 0;
+// 24 hex characters like a MongoDB ObjectId.
+const newId = () => (Date.now().toString(16) + (counter++).toString(16).padStart(6, '0')).padStart(24, 'f').slice(-24);
+const OBJECT_ID = /^[a-f0-9]{24}$/i;
 
+const fail = (status, code, message, details) => {
+  throw new ApiError({ status, code, message, details });
+};
+const invalid = (details) => fail(400, 'invalidDtoIn', 'DtoIn není platný.', details);
+const requireIds = (values) => {
+  const bad = Object.entries(values).filter(([, value]) => !OBJECT_ID.test(String(value ?? '')));
+  if (bad.length) invalid({ fields: bad.map(([key]) => key) });
+};
+const text = (value, max) => typeof value === 'string' && value.trim() && value.trim().length <= max;
+
+// --- State ---
 let items = mockItems.map((i) => ({ ...i }));
 let nextId = Math.max(0, ...items.map((i) => i.id)) + 1;
+let signedIn = true;
+const stories = new Map(mockStories.map((story) => [story.id, clone(story)]));
+const scenes = new Map(mockScenes.map((scene) => [scene.id, clone(scene)]));
+const playthroughs = new Map();
+const ratings = [];
 
-const delay = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
+const user = () => {
+  if (!signedIn) fail(401, 'NOT_AUTHENTICATED', 'Nejste přihlášen.');
+  return mockUser;
+};
+const storyScenes = (storyId) => [...scenes.values()].filter((scene) => scene.storyId === storyId);
+const sceneCount = (storyId) => storyScenes(storyId).length;
+const playable = ({ id, name, content, type, decisions }) => ({
+  id, name, content, type, decisionList: decisions.map(({ id: decisionId, text: decisionText }) => ({ id: decisionId, text: decisionText })),
+});
+const page = (list, { pageIndex = 0, pageSize = 20 } = {}) => ({
+  itemList: list.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize),
+  pageInfo: { pageIndex, pageSize, total: list.length },
+  uuAppErrorMap: {},
+});
+// Edits are allowed only to the author and only in a draft; messages differ per command.
+const ownDraft = (storyId, { notAuthorized, notEditable }) => {
+  const story = stories.get(storyId);
+  if (!story) fail(404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId });
+  if (story.authorId !== user().id) fail(403, 'userNotAuthorized', notAuthorized);
+  if (story.state !== 'draft') fail(409, 'storyNotEditable', notEditable, { storyId, state: story.state });
+  return story;
+};
+const visited = (storyId) => {
+  const ids = new Set();
+  for (const run of playthroughs.values()) {
+    if (run.storyId === storyId && run.playerId === user().id) run.visitedSceneIds.forEach((id) => ids.add(id));
+  }
+  return ids.size;
+};
+const progress = (storyId) => {
+  const total = sceneCount(storyId);
+  const count = visited(storyId);
+  return { visitedSceneCount: count, totalSceneCount: total, percent: Math.min(100, Math.round((100 * count) / total)) };
+};
+const playthroughDto = ({ id, storyId, storyName, state, currentSceneId, startedAt, updatedAt, finishedAt }) => ({
+  id, storyId, storyName, state, currentSceneId, startedAt, updatedAt, finishedAt,
+});
+const ownPlaythrough = (id) => {
+  requireIds({ id });
+  const run = playthroughs.get(id);
+  if (!run) fail(404, 'playthroughNotFound', 'Hraní nebylo nalezeno.');
+  if (run.playerId !== user().id) fail(403, 'userNotAuthorized', 'Toto hraní patří jinému hráči.');
+  return run;
+};
 
+// --- Template items ---
 export async function listItems() {
   await delay();
   return items.map((i) => ({ ...i }));
@@ -34,4 +106,265 @@ export async function deleteItem(id) {
     throw new Error('Položka nenalezena');
   }
   return null;
+}
+
+// --- Authentication ---
+// In the mock, opening the login URL signs the mock user in again.
+export function loginUrl() {
+  signedIn = true;
+  return '/';
+}
+
+export async function getMe() {
+  await delay();
+  if (!signedIn) return null;
+  return { ...clone(mockUser), sessionExpiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString() };
+}
+
+export async function logout() {
+  await delay();
+  signedIn = false;
+  return null;
+}
+
+// --- Story Service ---
+export async function storyCreate({ name, description, genre } = {}) {
+  await delay();
+  const author = user();
+  if (!text(name, 120)) invalid({ fields: ['name'] });
+  const story = {
+    id: newId(), name: name.trim(), description: description?.trim() ?? '', genre: genre?.trim() || null,
+    state: 'draft', authorId: author.id, createdAt: now(), updatedAt: now(), publishedAt: null,
+  };
+  stories.set(story.id, story);
+  return { story: clone(story), uuAppErrorMap: {} };
+}
+
+export async function storyGet(id) {
+  await delay();
+  requireIds({ id });
+  const story = stories.get(id);
+  const isAuthor = story?.authorId === user().id;
+  if (!story || (story.state !== 'published' && !isAuthor)) fail(404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId: id });
+  const result = { story: { ...clone(story), sceneCount: sceneCount(id) }, uuAppErrorMap: {} };
+  if (isAuthor) result.sceneList = clone(storyScenes(id));
+  return result;
+}
+
+export async function storyList({ state, pageIndex, pageSize } = {}) {
+  await delay();
+  const own = [...stories.values()].filter((story) => story.authorId === user().id && (!state || story.state === state));
+  return page(own.map((story) => ({ ...clone(story), sceneCount: sceneCount(story.id) })), { pageIndex, pageSize });
+}
+
+export async function storyPublish(storyId) {
+  await delay();
+  requireIds({ storyId });
+  const story = stories.get(storyId);
+  if (!story) fail(404, 'storyNotFound', 'Příběh nebyl nalezen.');
+  if (story.authorId !== user().id) fail(403, 'userNotAuthorized', 'Uživatel nemá oprávnění publikovat tento příběh.');
+  if (story.state !== 'draft') fail(409, 'storyNotEditable', 'Publikovat lze jen koncept příběhu.');
+  const list = storyScenes(storyId);
+  if (list.filter((scene) => scene.type === 'initial').length !== 1) {
+    fail(409, 'invalidInitialSceneCount', 'Příběh musí mít právě jednu úvodní scénu.');
+  }
+  if (!list.some((scene) => scene.type === 'final')) fail(409, 'finalSceneNotFound', 'Příběh musí mít alespoň jednu koncovou scénu.');
+  Object.assign(story, { state: 'published', publishedAt: now(), updatedAt: now() });
+  return { story: clone(story), uuAppErrorMap: {} };
+}
+
+export async function sceneCreate({ storyId, name, content, type } = {}) {
+  await delay();
+  requireIds({ storyId });
+  if (!text(name, 120)) invalid({ fields: ['name'] });
+  if (!text(content, 10000)) invalid({ fields: ['content'] });
+  if (!['initial', 'regular', 'final'].includes(type)) invalid({ fields: ['type'] });
+  ownDraft(storyId, {
+    notAuthorized: 'Uživatel nemá oprávnění přidávat scény k tomuto příběhu.',
+    notEditable: 'Do publikovaného příběhu nelze přidávat nové scény.',
+  });
+  const scene = { id: newId(), storyId, name: name.trim(), content, type, decisions: [], createdAt: now(), updatedAt: now() };
+  scenes.set(scene.id, scene);
+  return { scene: clone(scene), uuAppErrorMap: {} };
+}
+
+export async function sceneUpdate({ id, name, content, type } = {}) {
+  await delay();
+  requireIds({ id });
+  if (!text(name, 120)) invalid({ fields: ['name'] });
+  if (!text(content, 10000)) invalid({ fields: ['content'] });
+  if (!['initial', 'regular', 'final'].includes(type)) invalid({ fields: ['type'] });
+  const scene = scenes.get(id);
+  if (!scene) fail(404, 'sceneNotFound', 'Vybraná scéna nebyla nalezena.', { id });
+  ownDraft(scene.storyId, {
+    notAuthorized: 'Uživatel nemá oprávnění upravit tuto scénu.',
+    notEditable: 'Scény publikovaného příběhu nelze upravovat.',
+  });
+  const existingInitial = storyScenes(scene.storyId).find((other) => other.type === 'initial' && other.id !== id);
+  if (type === 'initial' && existingInitial) {
+    fail(409, 'initialSceneAlreadyExists',
+      'Tento příběh již obsahuje úvodní scénu. Nejprve změňte typ stávající úvodní scény.',
+      { storyId: scene.storyId, existingSceneId: existingInitial.id });
+  }
+  if (type === 'final' && scene.decisions.length) {
+    fail(409, 'finalSceneHasDecisions',
+      'Scénu nelze označit jako koncovou, protože obsahuje rozhodnutí. Nejprve odstraňte všechna její rozhodnutí.',
+      { id, decisionCount: scene.decisions.length });
+  }
+  Object.assign(scene, { name: name.trim(), content, type, updatedAt: now() });
+  return { scene: clone(scene), uuAppErrorMap: {} };
+}
+
+export async function sceneDelete(sceneId) {
+  await delay();
+  requireIds({ sceneId });
+  const scene = scenes.get(sceneId);
+  if (!scene) fail(404, 'sceneNotFound', 'Scéna nebyla nalezena.');
+  ownDraft(scene.storyId, {
+    notAuthorized: 'Uživatel nemá oprávnění smazat tuto scénu.',
+    notEditable: 'Scény lze mazat jen v konceptu.',
+  });
+  if (scene.type === 'initial') fail(409, 'initialSceneDeleteForbidden', 'Úvodní scénu nelze smazat.');
+  scenes.delete(sceneId);
+  for (const other of storyScenes(scene.storyId)) {
+    other.decisions = other.decisions.filter((decision) => decision.targetSceneId !== sceneId);
+  }
+  return { sceneId, uuAppErrorMap: {} };
+}
+
+export async function decisionCreate({ sceneId, text: decisionText, targetSceneId } = {}) {
+  await delay();
+  requireIds({ sceneId, targetSceneId });
+  if (!text(decisionText, 255)) invalid({ fields: ['text'] });
+  const scene = scenes.get(sceneId);
+  if (!scene) fail(404, 'sceneNotFound', 'Výchozí scéna nebyla nalezena.', { sceneId });
+  ownDraft(scene.storyId, {
+    notAuthorized: 'Uživatel nemá oprávnění přidávat rozhodnutí k této scéně.',
+    notEditable: 'K publikovanému příběhu nelze přidávat nová rozhodnutí.',
+  });
+  if (scene.type === 'final') {
+    fail(409, 'finalSceneDecisionForbidden', 'Z koncové scény nelze přidat rozhodnutí. Změňte typ scény na běžnou.',
+      { sceneId, type: 'final' });
+  }
+  if (scenes.get(targetSceneId)?.storyId !== scene.storyId) {
+    fail(404, 'targetSceneNotFound', 'Cílová scéna nebyla nalezena.', { targetSceneId });
+  }
+  if (scene.decisions.length >= 20) {
+    fail(409, 'decisionLimitExceeded', 'Scéna již obsahuje maximální počet rozhodnutí.', { sceneId, maxDecisionsPerScene: 20 });
+  }
+  scene.decisions.push({ id: newId(), text: decisionText.trim(), targetSceneId });
+  scene.updatedAt = now();
+  return { scene: clone(scene), uuAppErrorMap: {} };
+}
+
+// --- Discovery Service ---
+const ratingStats = (storyId) => {
+  const list = ratings.filter((rating) => rating.storyId === storyId);
+  const sum = list.reduce((total, rating) => total + rating.stars, 0);
+  return { averageRating: list.length ? Math.round((10 * sum) / list.length) / 10 : null, ratingCount: list.length };
+};
+
+export async function storySearch({ query = '', pageIndex, pageSize } = {}) {
+  await delay();
+  user();
+  if (typeof query !== 'string' || query.trim().length > 120) invalid({ fields: ['query'] });
+  const needle = query.trim().toLocaleLowerCase('cs');
+  const found = [...stories.values()]
+    .filter((story) => story.state === 'published' && story.name.toLocaleLowerCase('cs').includes(needle))
+    .map(({ id, name, description, genre, state, publishedAt }) => ({
+      id, name, description, genre, state, publishedAt, ...ratingStats(id),
+    }));
+  return page(found, { pageIndex, pageSize });
+}
+
+export async function ratingCreate({ playthroughId, stars } = {}) {
+  await delay();
+  requireIds({ playthroughId });
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) invalid({ fields: ['stars'] });
+  const run = playthroughs.get(playthroughId);
+  if (!run) fail(404, 'playthroughNotFound', 'Hraní neexistuje.');
+  if (run.playerId !== user().id) fail(403, 'userNotAuthorized', 'Uživatel nemá oprávnění hodnotit tento příběh.');
+  if (run.state !== 'finished') fail(409, 'playthroughNotFinished', 'Příběh lze hodnotit až po jeho dokončení.');
+  if (stories.get(run.storyId)?.authorId === user().id) {
+    fail(403, 'ownStoryRatingForbidden', 'Autor nemůže hodnotit vlastní příběh.', { storyId: run.storyId });
+  }
+  if (ratings.some((rating) => rating.storyId === run.storyId && rating.playerId === user().id)) {
+    fail(409, 'ratingAlreadyExists', 'Hráč už tento příběh hodnotil.', { storyId: run.storyId });
+  }
+  const rating = { id: newId(), storyId: run.storyId, playerId: user().id, stars, createdAt: now() };
+  ratings.push(rating);
+  const { id, storyId, createdAt } = rating;
+  return { rating: { id, storyId, stars, createdAt }, ...ratingStats(storyId), uuAppErrorMap: {} };
+}
+
+export async function ratingGetStats(storyId) {
+  await delay();
+  requireIds({ storyId });
+  user();
+  if (stories.get(storyId)?.state !== 'published') fail(404, 'storyNotFound', 'Příběh nenalezen.');
+  return { storyId, ...ratingStats(storyId), uuAppErrorMap: {} };
+}
+
+// --- Gameplay Service ---
+export async function playthroughStart({ storyId, restart = false } = {}) {
+  await delay();
+  requireIds({ storyId });
+  if (typeof restart !== 'boolean') invalid({ fields: ['restart'] });
+  const player = user();
+  const story = stories.get(storyId);
+  if (!story) fail(404, 'storyNotFound', 'Příběh neexistuje.', { storyId });
+  if (story.state !== 'published') fail(409, 'storyNotPublished', 'Příběh není dostupný pro hraní.', { storyId, state: story.state });
+  const initial = storyScenes(storyId).find((scene) => scene.type === 'initial');
+  if (!initial) fail(409, 'initialSceneNotFound', 'Příběh nelze spustit, protože nemá úvodní scénu.', { storyId });
+  const existing = [...playthroughs.values()].find((run) => run.storyId === storyId && run.playerId === player.id && run.state === 'inProgress');
+  if (existing && !restart) fail(409, 'playthroughInProgress', 'Hráč už má tento příběh rozehraný.', { playthroughId: existing.id });
+  if (existing) Object.assign(existing, { state: 'abandoned', updatedAt: now() });
+  const run = {
+    id: newId(), storyId, storyName: story.name, playerId: player.id, state: 'inProgress', currentSceneId: initial.id,
+    visitedSceneIds: [initial.id], startedAt: now(), updatedAt: now(), finishedAt: null,
+  };
+  playthroughs.set(run.id, run);
+  const { id, storyName, state, currentSceneId, startedAt } = run;
+  return {
+    playthrough: { id, storyId, storyName, state, currentSceneId, startedAt },
+    currentScene: playable(initial), progress: progress(storyId), uuAppErrorMap: {},
+  };
+}
+
+export async function playthroughChooseDecision({ playthroughId, decisionId } = {}) {
+  await delay();
+  requireIds({ playthroughId, decisionId });
+  const run = ownPlaythrough(playthroughId);
+  if (run.state !== 'inProgress') fail(409, 'playthroughNotInProgress', 'V tomto hraní už nelze pokračovat.');
+  const decision = scenes.get(run.currentSceneId)?.decisions.find((item) => item.id === decisionId);
+  if (!decision) fail(404, 'decisionNotFound', 'Tato volba v aktuální scéně není dostupná.', { decisionId });
+  const target = scenes.get(decision.targetSceneId);
+  if (!target) fail(409, 'targetSceneNotFound', 'Cílová scéna nebyla nalezena.');
+  Object.assign(run, { currentSceneId: target.id, updatedAt: now() });
+  if (!run.visitedSceneIds.includes(target.id)) run.visitedSceneIds.push(target.id);
+  if (target.type === 'final') Object.assign(run, { state: 'finished', finishedAt: now() });
+  return { playthrough: playthroughDto(run), currentScene: playable(target), progress: progress(run.storyId), uuAppErrorMap: {} };
+}
+
+export async function playthroughGet(id) {
+  await delay();
+  const run = ownPlaythrough(id);
+  const scene = scenes.get(run.currentSceneId);
+  if (!scene) fail(404, 'sceneNotFound', 'Aktuální scéna nebyla nalezena.', { sceneId: run.currentSceneId });
+  return { playthrough: playthroughDto(run), currentScene: playable(scene), progress: progress(run.storyId), uuAppErrorMap: {} };
+}
+
+export async function playthroughList({ state = 'inProgress', pageIndex, pageSize } = {}) {
+  await delay();
+  if (!['inProgress', 'finished'].includes(state)) invalid({ fields: ['state'] });
+  const player = user();
+  const own = [...playthroughs.values()]
+    .filter((run) => run.playerId === player.id && run.state === state)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map((run) => ({
+      id: run.id, storyId: run.storyId, storyName: run.storyName, state: run.state, currentSceneId: run.currentSceneId,
+      updatedAt: run.updatedAt, startedAt: run.startedAt, finishedAt: run.finishedAt,
+      progressPercent: progress(run.storyId).percent,
+    }));
+  return page(own, { pageIndex, pageSize });
 }
