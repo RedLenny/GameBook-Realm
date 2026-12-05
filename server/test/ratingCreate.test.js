@@ -53,7 +53,7 @@ async function playthrough(storyId, { playerId = 'petr', state = 'finished' } = 
   const now = new Date();
   const { insertedId } = await db('gameplay').collection('playthroughs').insertOne({
     storyId: new ObjectId(storyId), playerId, state, currentSceneId: new ObjectId(),
-    decisionHistory: [], startedAt: now, updatedAt: now, finishedAt: state === 'finished' ? now : null,
+    history: [], startedAt: now, updatedAt: now, finishedAt: state === 'finished' ? now : null,
   });
   return insertedId.toHexString();
 }
@@ -209,3 +209,60 @@ test('rating/create reports ratingSaveFailed when Gameplay is unreachable', asyn
     console.error = original;
   }
 });
+
+// ---------- Sprint 2 testing: data model and warnings ----------
+
+test('rating/create stores the rating with the stars field of the data model', async () => {
+  const storyId = await story();
+  const playthroughId = await playthrough(storyId, { playerId: 'olga' });
+  const { rating } = await (await rate({ playthroughId, stars: 3 }, { as: 'olga' })).json();
+  const stored = await db('discovery').collection('ratings').findOne({ _id: new ObjectId(rating.id) });
+  assert.equal(stored.stars, 3);
+  assert.equal(stored.value, undefined);
+  assert.equal(stored.playthroughId.toHexString(), playthroughId);
+  assert.equal(stored.playerId, 'olga');
+});
+
+test('older ratings saved as value still count in the average and block a second rating', async () => {
+  const storyId = await story();
+  await db('discovery').collection('ratings').insertOne({
+    storyId: new ObjectId(storyId), playerId: 'stary', playthroughId: new ObjectId(), value: 2, createdAt: new Date(),
+  });
+  const body = await (await rate({ playthroughId: await playthrough(storyId, { playerId: 'novy' }), stars: 4 }, { as: 'novy' })).json();
+  assert.equal(body.averageRating, 3);
+  assert.equal(body.ratingCount, 2);
+  await expectError(await rate({ playthroughId: await playthrough(storyId, { playerId: 'stary' }), stars: 5 }, { as: 'stary' }),
+    409, 'ratingAlreadyExists', { storyId });
+});
+
+test('rating/create keeps the saved rating and warns when the average cannot be recalculated', async () => {
+  const storyId = await story();
+  const playthroughId = await playthrough(storyId, { playerId: 'vera' });
+  const real = db('discovery');
+  const failingRatings = new Proxy(real.collection('ratings'), {
+    get: (target, key) => (key === 'aggregate'
+      ? () => { throw new Error('connection reset'); }
+      : Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
+  });
+  const url = await serve(createDiscoveryApp({
+    db: { collection: (name) => (name === 'ratings' ? failingRatings : real.collection(name)) }, token, clients,
+  }));
+  const original = console.error;
+  console.error = () => {};
+  let res;
+  try {
+    res = await fetch(url + '/api/discovery/rating/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-service-token': token, 'x-player-id': 'vera' },
+      body: JSON.stringify({ playthroughId, stars: 5 }),
+    });
+  } finally {
+    console.error = original;
+  }
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.rating.stars, 5);
+  assert.deepEqual(body.uuAppErrorMap, { storyIndexUpdateFailed: { storyId } });
+  assert.ok(await real.collection('ratings').findOne({ storyId: new ObjectId(storyId), playerId: 'vera' }));
+});
+

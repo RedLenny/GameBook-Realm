@@ -41,7 +41,10 @@ export const sceneCreate = ({ storyId, name, content, type }, options) =>
 // Backend in feature/edit-scene-search-stories.
 export const sceneUpdate = ({ id, name, content, type }, options) =>
   post('/stories/scene/update', { id, name, content, type }, options);
-export const sceneDelete = (sceneId, options) => post('/stories/scene/delete', { sceneId }, options);
+// removeIncomingDecisions: true also removes the decisions that lead to the scene (after the user confirms
+// the sceneHasIncomingDecisions error); the dtoOut then carries the warning incomingDecisionsRemoved.
+export const sceneDelete = ({ id, removeIncomingDecisions = false }, options) =>
+  post('/stories/scene/delete', { id, removeIncomingDecisions }, options);
 export const decisionCreate = ({ sceneId, text, targetSceneId }, options) =>
   post('/stories/decision/create', { sceneId, text, targetSceneId }, options);
 

@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { MongoClient } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
+import { parseAuthorities } from '../src/config.js';
 import { createAuditApp } from '../src/services/audit/app.js';
 import { createStoryApp } from '../src/services/story/app.js';
 import { createServiceClient } from '../src/shared/serviceClient.js';
@@ -44,7 +45,7 @@ before(async () => {
   client = await new MongoClient(mongo.getUri()).connect();
   await service('audit', createAuditApp);
   storyUrl = await service('story', createStoryApp);
-  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret } }));
+  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }));
 });
 after(async () => {
   await Promise.all(servers.map((server) => new Promise((resolve) => {
@@ -158,4 +159,43 @@ test('story/create reports storyCreateFailed and audits the error when the datab
   assert.equal(record.operation, 'story/create');
   assert.equal(record.errorCode, 'storyCreateFailed');
   assert.equal(record.entityId, null);
+});
+
+// ---------- Sprint 2 testing: limits, visibility and profiles ----------
+
+test('story/create accepts values exactly at the limits and an explicit null genre', async () => {
+  const res = await create({ name: 'N'.repeat(120), description: 'D'.repeat(2000), genre: 'G'.repeat(50) });
+  assert.equal(res.status, 201);
+  const { story } = await res.json();
+  assert.equal(story.name.length, 120);
+  assert.equal(story.description.length, 2000);
+  assert.equal(story.genre.length, 50);
+
+  const noGenre = await (await create({ name: 'Bez žánru', description: '   ', genre: null })).json();
+  assert.equal(noGenre.story.genre, null);
+  assert.equal(noGenre.story.description, '');
+});
+
+test('a new draft is visible to its author and Authorities only, and appears in the author\'s list', async () => {
+  const { story } = await (await create({ name: 'Ztracený důkaz – koncept' })).json();
+  const read = (as) => fetch(`${gateway}/api/stories/story/get?id=${story.id}`, { headers: { cookie: cookie(as) } });
+  const own = await read('jan');
+  assert.equal(own.status, 200);
+  assert.deepEqual((await own.json()).sceneList, []);
+  assert.equal((await read('moderator')).status, 200);
+  const foreign = await read('petr');
+  assert.equal(foreign.status, 404);
+  assert.equal((await foreign.json()).code, 'storyNotFound');
+
+  const list = await (await fetch(`${gateway}/api/stories/story/list`, { headers: { cookie: cookie('jan') } })).json();
+  assert.ok(list.itemList.some(({ id }) => id === story.id));
+});
+
+test('story/create by Authorities makes them the author and audits both profiles', async () => {
+  const res = await create({ name: 'Moderátorův příběh' }, { as: 'moderator' });
+  assert.equal(res.status, 201);
+  const { story } = await res.json();
+  assert.equal(story.authorId, 'moderator');
+  const record = await auditLog().findOne({ entityId: story.id });
+  assert.deepEqual(record.actorProfiles, ['Users', 'Authorities']);
 });

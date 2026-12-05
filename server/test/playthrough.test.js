@@ -217,8 +217,51 @@ test('playthrough/chooseDecision saves a concurrent choice once and finishes on 
   assert.deepEqual(finished.progress, { visitedSceneCount: 3, totalSceneCount: 6, percent: 50 });
 
   const stored = await daos.gameplay.playthroughs.get(id);
-  assert.deepEqual(stored.decisionHistory.map(({ decisionId }) => decisionId), [decision.id, lastDecision.id]);
+  assert.deepEqual(stored.history.map(({ decisionId }) => decisionId), [decision.id, lastDecision.id]);
+  assert.ok(stored.history.every(({ sceneId, at }) => sceneId && at));
   assert.deepEqual(new Set(stored.visitedSceneIds), new Set([s1001.id, middle.id, ending.id]));
   assert.equal(stored.finishedAt, finished.playthrough.finishedAt);
   await expectError(await choose(id, lastDecision.id, player), 409, 'playthroughNotInProgress');
 });
+
+// ---------- Sprint 2 testing: illustrative scenario and edge cases ----------
+
+test('Petr starts „Ztracený důkaz“: dtoOut matches the Application Model and the progress is 1 of 6 scenes', async () => {
+  const res = await start({ storyId: seedStory.id }, { as: 'petr-context' });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.deepEqual(Object.keys(body).sort(), ['currentScene', 'playthrough', 'progress', 'uuAppErrorMap']);
+  assert.deepEqual(Object.keys(body.playthrough).sort(), ['currentSceneId', 'id', 'startedAt', 'state', 'storyId', 'storyName']);
+  assert.equal(body.playthrough.storyName, 'Ztracený důkaz');
+  assert.equal(body.currentScene.name, 'Příchod do kavárny');
+  assert.deepEqual(body.progress, { visitedSceneCount: 1, totalSceneCount: 6, percent: 17 });
+  const stored = await playthroughs().findOne({ _id: new ObjectId(body.playthrough.id) });
+  assert.deepEqual(stored.history, []);
+  assert.deepEqual(stored.visitedSceneIds.map((id) => id.toHexString()), [s1001.id]);
+});
+
+test('restart: true without an in-progress playthrough simply starts a new one', async () => {
+  const res = await start({ storyId: seedStory.id, restart: true }, { as: 'fresh' });
+  assert.equal(res.status, 201);
+  const { playthrough } = await res.json();
+  const record = await auditLog().findOne({ operation: 'playthrough/start', entityId: playthrough.id });
+  assert.deepEqual(record.detail, { restart: true });
+});
+
+test('restart after finishing is not needed: a finished playthrough does not block a new start', async () => {
+  const first = await started(seedStory.id, 'replayer');
+  await playthroughs().updateOne({ _id: new ObjectId(first.playthrough.id) }, { $set: { state: 'finished', finishedAt: new Date() } });
+  const second = await start({ storyId: seedStory.id }, { as: 'replayer' });
+  assert.equal(second.status, 201);
+  assert.notEqual((await second.json()).playthrough.id, first.playthrough.id);
+});
+
+test('playthrough/start warns about unsupported keys and rejects a non-boolean restart', async () => {
+  const res = await start({ storyId: seedStory.id, playerId: 'jan' }, { as: 'warned' });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.deepEqual(body.uuAppErrorMap, { unsupportedKeys: { unsupportedKeyList: ['playerId'] } });
+  assert.equal((await playthroughs().findOne({ _id: new ObjectId(body.playthrough.id) })).playerId, 'warned');
+  await expectError(await start({ storyId: seedStory.id, restart: 'true' }, { as: 'warned' }), 400, 'invalidDtoIn');
+});
+

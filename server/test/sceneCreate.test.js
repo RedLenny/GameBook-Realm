@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
+import { parseAuthorities } from '../src/config.js';
 import { createAuditApp } from '../src/services/audit/app.js';
 import { createStoryApp } from '../src/services/story/app.js';
 import { createStoryDao } from '../src/services/story/dao/storyDao.js';
@@ -68,7 +69,7 @@ before(async () => {
   stories = createStoryDao(client.db('sceneCreate_story'));
   await service('audit', createAuditApp);
   await service('story', createStoryApp);
-  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret } }));
+  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }));
 });
 after(async () => {
   await Promise.all(servers.map((server) => new Promise((resolve) => {
@@ -225,4 +226,26 @@ test('scene/create maps database failures to storyLoadFailed and sceneCreateFail
 
   const errors = await auditLog().countDocuments({ storyId, result: 'error' });
   assert.equal(errors, 2);
+});
+
+// ---------- Sprint 2 testing: limits and profiles ----------
+
+test('scene/create accepts a name and content exactly at the limits and keeps the content as written', async () => {
+  const story = await draft();
+  const content = '  Číšník je nervózní.\n\nU okna sedí muž v šedém kabátě.  ';
+  const res = await addScene(scene(story.id, { name: 'N'.repeat(120), content }));
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).scene.content, content);
+  const long = await addScene(scene(story.id, { name: 'Dlouhá scéna', content: 'x'.repeat(10000) }));
+  assert.equal(long.status, 201);
+});
+
+test('scene/create: Authorities do not edit foreign drafts', async () => {
+  const story = await draft();
+  const res = await addScene(scene(story.id), { as: 'moderator' });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'userNotAuthorized');
+  const denied = await auditLog().findOne({ storyId: new ObjectId(story.id), actorId: 'moderator' });
+  assert.equal(denied.result, 'denied');
+  assert.deepEqual(denied.actorProfiles, ['Users', 'Authorities']);
 });

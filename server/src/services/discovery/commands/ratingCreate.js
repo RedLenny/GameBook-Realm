@@ -80,7 +80,7 @@ export function mountRatingCreate(router, { ratings, gameplay, findPublishedStor
       let rating;
       try {
         if (await ratings.getByStoryAndPlayer(storyId, playerId)) throw await alreadyRated();
-        rating = await ratings.create({ storyId, playerId, playthroughId, value: stars });
+        rating = await ratings.create({ storyId, playerId, playthroughId, stars });
       } catch (error) {
         if (error instanceof AppError) throw error;
         if (error instanceof DuplicateKeyError) throw await alreadyRated();
@@ -100,7 +100,7 @@ export function mountRatingCreate(router, { ratings, gameplay, findPublishedStor
 
       await audit.tryCreate({ ...record, entityId: rating.id, result: 'success' }, { requestId });
       res.status(201).json({
-        rating: { id: rating.id, storyId: rating.storyId, stars: rating.value, createdAt: rating.createdAt },
+        rating: { id: rating.id, storyId: rating.storyId, stars: rating.stars, createdAt: rating.createdAt },
         averageRating: stats.averageRating,
         ratingCount: stats.ratingCount,
         uuAppErrorMap,

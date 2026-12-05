@@ -48,7 +48,7 @@ Pro změnu nastavení zkopíruj `.env.example` na `.env` v dané složce. Endpoi
 Každá služba má vlastní databázi v jednom MongoDB clusteru: `gamebook_story` (příběhy a scény), `gamebook_gameplay` (hraní), `gamebook_discovery` (hodnocení) a `gamebook_audit` (audit log). Přístup k datům je v DAO vrstvě `server/src/services/<služba>/dao/`.
 
 ```bash
-npm run db:init   # založí kolekce a indexy (lze spouštět opakovaně)
+npm run db:init   # založí kolekce a indexy, převede starší data na tvar z Data Modelu (lze spouštět opakovaně)
 npm run db:seed   # totéž + nahraje testovací příběh „Ztracený důkaz“
 ```
 
@@ -58,6 +58,8 @@ npm run db:seed   # totéž + nahraje testovací příběh „Ztracený důkaz�
 | `MONGODB_DB_PREFIX` | server | `gamebook` | prefix názvů databází služeb |
 
 Serverové testy si spouští vlastní MongoDB v paměti přes `mongodb-memory-server`, žádná instalace není potřeba. Při prvním spuštění se MongoDB stáhne (na Windows asi 600 MB, v cache pak zabírá kolem 60 MB).
+
+Testy příkazů jsou po souborech podle úkolů (např. `server/test/sceneDelete.test.js`, `storyPublish.test.js`). Nové testy můžou použít `server/test/helpers/stack.js`: spustí MongoDB, všechny služby a gateway a volá přes gateway s přihlášeným uživatelem (`moderator` má profil Authorities). Jeden soubor jde spustit přes `node --test test/sceneDelete.test.js` ve složce `server`.
 
 ## Lokální vývoj
 

@@ -124,8 +124,8 @@ test('story/search paginates', async () => {
 
 test('story/search includes the average rating and count', async () => {
   const [story] = (await (await search({ query: 'Poslední' })).json()).itemList;
-  await ratings.create({ storyId: story.id, playerId: 'petr', playthroughId: newId().toHexString(), value: 4 });
-  await ratings.create({ storyId: story.id, playerId: 'eva', playthroughId: newId().toHexString(), value: 5 });
+  await ratings.create({ storyId: story.id, playerId: 'petr', playthroughId: newId().toHexString(), stars: 4 });
+  await ratings.create({ storyId: story.id, playerId: 'eva', playthroughId: newId().toHexString(), stars: 5 });
   const [rated] = (await (await search({ query: 'Poslední' })).json()).itemList;
   assert.equal(rated.ratingCount, 2);
   assert.equal(rated.averageRating, 4.5);

@@ -5,6 +5,13 @@ import {
 // Rating DAO: hodnocení příběhů (kolekce `ratings`, databáze Discovery Service).
 // Jeden hráč = jedno hodnocení příběhu, hlídá to unikátní index (DuplicateKeyError).
 // Průměr se počítá z hodnocení (getStats), Story Service ho neukládá.
+// Počet hvězd je v poli `stars` (ratingSchema). Starší záznamy měly `value`, migrate() je převede.
+function fromRatingDoc(doc) {
+  if (!doc) return null;
+  const { value, ...rest } = doc;
+  return fromDoc({ ...rest, stars: rest.stars ?? value });
+}
+
 export function createRatingDao(db) {
   const ratings = db.collection('ratings');
 
@@ -18,15 +25,24 @@ export function createRatingDao(db) {
       ]);
     },
 
-    async create({ storyId, playerId, playthroughId, value }, { now = new Date() } = {}) {
+    // Idempotentní převod starších záznamů (value → stars), spouští ho `npm run db:init`.
+    async migrate() {
+      const { modifiedCount } = await ratings.updateMany(
+        { value: { $exists: true } },
+        [{ $set: { stars: { $ifNull: ['$stars', '$value'] } } }, { $unset: 'value' }],
+      );
+      return modifiedCount;
+    },
+
+    async create({ storyId, playerId, playthroughId, stars }, { now = new Date() } = {}) {
       const story = toObjectId(storyId);
       const playthrough = toObjectId(playthroughId);
       if (!story || !playthrough) throw new TypeError('Invalid storyId or playthroughId');
-      if (!Number.isInteger(value) || value < 1 || value > 5) throw new RangeError('value must be 1–5');
-      const doc = { storyId: story, playerId, playthroughId: playthrough, value, createdAt: now };
+      if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new RangeError('stars must be 1–5');
+      const doc = { storyId: story, playerId, playthroughId: playthrough, stars, createdAt: now };
       try {
         const { insertedId } = await ratings.insertOne(doc);
-        return fromDoc({ _id: insertedId, ...doc });
+        return fromRatingDoc({ _id: insertedId, ...doc });
       } catch (error) {
         if (isDuplicateKey(error)) throw new DuplicateKeyError('Tento příběh jste již ohodnotili', error);
         throw error;
@@ -35,7 +51,7 @@ export function createRatingDao(db) {
 
     async getByStoryAndPlayer(storyId, playerId) {
       const story = toObjectId(storyId);
-      return story ? fromDoc(await ratings.findOne({ storyId: story, playerId })) : null;
+      return story ? fromRatingDoc(await ratings.findOne({ storyId: story, playerId })) : null;
     },
 
     async listByStory(storyId, paging = {}) {
@@ -46,7 +62,7 @@ export function createRatingDao(db) {
         ratings.find({ storyId: story }).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).toArray(),
         ratings.countDocuments({ storyId: story }),
       ]);
-      return { items: items.map(fromDoc), total };
+      return { items: items.map(fromRatingDoc), total };
     },
 
     // Průměr a počet hodnocení pro více příběhů najednou (katalog).

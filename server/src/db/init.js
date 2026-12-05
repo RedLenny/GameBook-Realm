@@ -33,6 +33,10 @@ export async function initDatabase(client, { seed = false, dbName } = {}) {
   for (const service of Object.values(daos)) {
     for (const dao of Object.values(service)) await dao.ensureIndexes();
   }
+  // Převod starších záznamů na tvar z Data Modelu (playthrough.history, rating.stars).
+  for (const service of Object.values(daos)) {
+    for (const dao of Object.values(service)) await dao.migrate?.();
+  }
   if (seed) await seedDatabase(daos);
   return daos;
 }

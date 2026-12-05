@@ -8,7 +8,8 @@ const OPERATION = 'story/get';
 export const storyGetSchema = z.object({ id: objectIdInput });
 
 // GET /api/stories/story/get?id= (přes gateway), profily Users a Authorities.
-// Cizí koncept vrací storyNotFound. Scény dostane jen autor, ostatní jen jejich počet.
+// Koncept vidí jen autor a Authorities (moderace), cizím uživatelům se tváří jako neexistující.
+// Scény (sceneList) dostane autor a Authorities, ostatní hráči jen jejich počet, aby se nevyzradil děj.
 export function mountStoryGet(router, { stories, scenes, token }) {
   router.get('/story/get', gatewayPlayer(token), commandInput(storyGetSchema, 'query'),
     asyncHandler(async (req, res) => {
@@ -24,13 +25,13 @@ export function mountStoryGet(router, { stories, scenes, token }) {
       } catch (error) {
         throw loadFailed(error);
       }
-      const isAuthor = story?.authorId === req.playerId;
-      if (!story || (story.state !== 'published' && !isAuthor)) {
+      const canReadContent = story?.authorId === req.playerId || req.playerProfiles.includes('Authorities');
+      if (!story || (story.state !== 'published' && !canReadContent)) {
         throw new AppError(404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId: id });
       }
 
       try {
-        if (isAuthor) {
+        if (canReadContent) {
           const sceneList = await scenes.listByStory(id);
           return res.json({ story: { ...story, sceneCount: sceneList.length }, sceneList, uuAppErrorMap: req.uuAppErrorMap });
         }

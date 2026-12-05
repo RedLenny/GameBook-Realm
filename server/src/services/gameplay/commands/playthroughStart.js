@@ -111,7 +111,7 @@ export function mountPlaythroughStart(router, { playthroughs, storyClient, audit
         progress: {
           visitedSceneCount,
           totalSceneCount: sceneCount,
-          percent: Math.round((100 * visitedSceneCount) / sceneCount),
+          percent: Math.min(100, Math.round((100 * visitedSceneCount) / sceneCount)),
         },
         uuAppErrorMap: req.uuAppErrorMap,
       });

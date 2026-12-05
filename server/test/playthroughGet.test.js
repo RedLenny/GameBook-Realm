@@ -95,7 +95,7 @@ test('playthrough/get returns the same scene and progress as playthrough/start',
   assert.deepEqual(body.progress, started.progress);
   assert.deepEqual(body.uuAppErrorMap, {});
   const { updatedAt, ...playthrough } = body.playthrough;
-  assert.deepEqual(playthrough, { ...started.playthrough, finishedAt: null });
+  assert.deepEqual(playthrough, { ...started.playthrough, history: [], finishedAt: null });
   assert.ok(updatedAt);
 });
 
@@ -106,6 +106,9 @@ test('playthrough/get follows decisions and shows the final scene without decisi
   assert.equal(body.playthrough.currentSceneId, s1002.id);
   assert.deepEqual(body.currentScene, scene(s1002));
   assert.deepEqual(body.progress, { visitedSceneCount: 2, totalSceneCount: 6, percent: 33 });
+  assert.deepEqual(body.playthrough.history.map(({ sceneId, decisionId }) => [sceneId, decisionId]),
+    [[s1001.id, s1001.decisions[0].id]]);
+  assert.ok(body.playthrough.history[0].at);
 
   await choose(id, s1002.decisions[1].id, 'follower');
   await choose(id, s1003.decisions[0].id, 'follower');
@@ -116,12 +119,11 @@ test('playthrough/get follows decisions and shows the final scene without decisi
   assert.deepEqual(body.currentScene.decisionList, []);
 });
 
-test('an abandoned playthrough stays readable with its state', async () => {
+test('an abandoned playthrough returns playthroughAbandoned, the new one is readable', async () => {
   const first = await start('restarter');
-  await start('restarter', { restart: true });
-  const body = await read(first.playthrough.id, 'restarter');
-  assert.equal(body.playthrough.state, 'abandoned');
-  assert.deepEqual(body.currentScene, scene(s1001));
+  const second = await start('restarter', { restart: true });
+  await expectError(await get(first.playthrough.id, 'restarter'), 409, 'playthroughAbandoned');
+  assert.equal((await read(second.playthrough.id, 'restarter')).playthrough.state, 'inProgress');
 });
 
 test('reading does not change the playthrough and is not audited', async () => {
@@ -138,14 +140,21 @@ test('playthrough/get checks the session, dtoIn and the owner', async () => {
   await expectError(await get(id, null), 401, 'NOT_AUTHENTICATED');
   await expectError(await get('abc', 'owner'), 400, 'invalidDtoIn');
   await expectError(await fetch(`${gateway}/api/playthroughs/get`, { headers: headers('owner') }), 400, 'invalidDtoIn');
-  await expectError(await get(id, 'intruder'), 403, 'userNotAuthorized');
-  await expectError(await get(new ObjectId().toHexString(), 'owner'), 404, 'playthroughNotFound');
+  assert.deepEqual((await expectError(await get(id, 'intruder'), 403, 'userNotAuthorized')).details, { id });
+  const unknown = new ObjectId().toHexString();
+  assert.deepEqual((await expectError(await get(unknown, 'owner'), 404, 'playthroughNotFound')).details, { id: unknown });
 });
 
-test('a missing current scene returns sceneNotFound', async () => {
+test('a missing current scene or story returns storyUnavailable', async () => {
   const { playthrough: { id } } = await start('lost');
-  await playthroughs().updateOne({ _id: new ObjectId(id) }, { $set: { currentSceneId: new ObjectId() } });
-  await expectError(await get(id, 'lost'), 404, 'sceneNotFound');
+  const missingScene = new ObjectId();
+  await playthroughs().updateOne({ _id: new ObjectId(id) }, { $set: { currentSceneId: missingScene } });
+  const error = await expectError(await get(id, 'lost'), 404, 'storyUnavailable');
+  assert.deepEqual(error.details, { storyId: seedStory.id, currentSceneId: missingScene.toHexString() });
+
+  const { playthrough: other } = await start('orphan');
+  await playthroughs().updateOne({ _id: new ObjectId(other.id) }, { $set: { storyId: new ObjectId() } });
+  await expectError(await get(other.id, 'orphan'), 404, 'storyUnavailable');
 });
 
 test('Story Service outage maps to sceneLoadFailed', async () => {

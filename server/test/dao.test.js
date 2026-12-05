@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { DuplicateKeyError } from '../src/shared/db.js';
 import { initDatabase } from '../src/db/init.js';
@@ -189,7 +189,8 @@ describe('Playthrough DAO', () => {
       sceneId: s1001.id, decisionId: s1001.decisions[1].id, targetSceneId: s1003.id,
     });
     assert.equal(step1.currentSceneId, s1003.id);
-    assert.equal(step1.decisionHistory.length, 1);
+    assert.equal(step1.history.length, 1);
+    assert.ok(step1.history[0].at);
 
     // Dvojí kliknutí: hráč už není ve scéně 1001, nic se nezapíše.
     assert.equal(await daos.gameplay.playthroughs.recordDecision(pt.id, {
@@ -201,7 +202,7 @@ describe('Playthrough DAO', () => {
     });
     assert.equal(done.state, 'finished');
     assert.ok(done.finishedAt);
-    assert.equal(done.decisionHistory.length, 2);
+    assert.equal(done.history.length, 2);
   });
 
   test('listByPlayer vrací rozehraná hraní hráče', async () => {
@@ -222,23 +223,23 @@ describe('Rating DAO', () => {
   const playthroughId = '6720a1f0c2b5a1d3e4f5aaaa';
 
   test('jeden hráč = jedno hodnocení', async () => {
-    const rating = await daos.discovery.ratings.create({ storyId, playerId: 'p1', playthroughId, value: 4 });
-    assert.equal(rating.value, 4);
+    const rating = await daos.discovery.ratings.create({ storyId, playerId: 'p1', playthroughId, stars: 4 });
+    assert.equal(rating.stars, 4);
     await assert.rejects(
-      daos.discovery.ratings.create({ storyId, playerId: 'p1', playthroughId, value: 5 }),
+      daos.discovery.ratings.create({ storyId, playerId: 'p1', playthroughId, stars: 5 }),
       DuplicateKeyError,
     );
     assert.equal((await daos.discovery.ratings.getByStoryAndPlayer(storyId, 'p1')).id, rating.id);
   });
 
   test('hodnota musí být 1–5', async () => {
-    await assert.rejects(daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, value: 6 }), RangeError);
-    await assert.rejects(daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, value: 2.5 }), RangeError);
+    await assert.rejects(daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, stars: 6 }), RangeError);
+    await assert.rejects(daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, stars: 2.5 }), RangeError);
   });
 
   test('průměr a počet hodnocení', async () => {
-    await daos.discovery.ratings.create({ storyId, playerId: 'p2', playthroughId, value: 5 });
-    await daos.discovery.ratings.create({ storyId, playerId: 'p3', playthroughId, value: 2 });
+    await daos.discovery.ratings.create({ storyId, playerId: 'p2', playthroughId, stars: 5 });
+    await daos.discovery.ratings.create({ storyId, playerId: 'p3', playthroughId, stars: 2 });
     assert.deepEqual(await daos.discovery.ratings.getStats(storyId), { averageRating: 3.7, ratingCount: 3 });
     const other = '6720a1f0c2b5a1d3e4f5bbbb';
     const stats = await daos.discovery.ratings.getStatsForStories([storyId, other]);
@@ -279,5 +280,33 @@ describe('AuditLog DAO', () => {
     }
     const last = await daos.audit.auditLog.list({ limit: 2 });
     assert.deepEqual(last.map((e) => e.event.id), ids.slice(1));
+  });
+});
+
+describe('Migrace na Data Model (db:init)', () => {
+  test('převede playthrough.decisionHistory na history a rating.value na stars, opakovaně bez změny', async () => {
+    daos = await freshDaos();
+    const at = new Date('2026-11-20T18:31:00Z');
+    const sceneId = new ObjectId();
+    const decisionId = new ObjectId();
+    const { insertedId: runId } = await daos.gameplay.playthroughs.collection.insertOne({
+      storyId: new ObjectId(seedStory.id), playerId: 'petr', state: 'inProgress', currentSceneId: new ObjectId(),
+      decisionHistory: [{ sceneId, decisionId, decidedAt: at }], startedAt: at, updatedAt: at,
+    });
+    const { insertedId: ratingId } = await daos.discovery.ratings.collection.insertOne({
+      storyId: new ObjectId(seedStory.id), playerId: 'petr', playthroughId: new ObjectId(), value: 4, createdAt: at,
+    });
+
+    assert.equal(await daos.gameplay.playthroughs.migrate(), 1);
+    assert.equal(await daos.discovery.ratings.migrate(), 1);
+    const run = await daos.gameplay.playthroughs.collection.findOne({ _id: runId });
+    assert.equal(run.decisionHistory, undefined);
+    assert.deepEqual(run.history, [{ sceneId, decisionId, at }]);
+    const rating = await daos.discovery.ratings.collection.findOne({ _id: ratingId });
+    assert.equal(rating.value, undefined);
+    assert.equal(rating.stars, 4);
+
+    assert.equal(await daos.gameplay.playthroughs.migrate(), 0);
+    assert.equal(await daos.discovery.ratings.migrate(), 0);
   });
 });

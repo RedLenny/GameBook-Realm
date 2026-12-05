@@ -171,6 +171,24 @@ export function createSceneDao(db) {
         })));
     },
 
+    // Delete Scene s potvrzením: odstraní z ostatních scén příběhu rozhodnutí, která vedou do dané scény.
+    // Vrací počet odstraněných rozhodnutí.
+    async removeIncomingDecisions(storyId, targetSceneId, { now = new Date() } = {}) {
+      const story = toObjectId(storyId);
+      const target = toObjectId(targetSceneId);
+      if (!story || !target) return 0;
+      const filter = { storyId: story, _id: { $ne: target }, 'decisions.targetSceneId': target };
+      const before = await scenes.aggregate([
+        { $match: filter },
+        { $project: { n: { $size: { $filter: { input: '$decisions', cond: { $eq: ['$$this.targetSceneId', target] } } } } } },
+        { $group: { _id: null, n: { $sum: '$n' } } },
+      ]).toArray();
+      await scenes.updateMany(filter, {
+        $pull: { decisions: { targetSceneId: target } }, $set: { updatedAt: now },
+      });
+      return before[0]?.n ?? 0;
+    },
+
     // Pro seed a testy: vloží scénu s danými id, existující přepíše.
     async upsert(scene) {
       const { id, storyId, decisions = [], ...rest } = scene;

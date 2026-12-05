@@ -9,8 +9,9 @@ const OPERATION = 'playthrough/get';
 
 export const playthroughGetSchema = z.object({ id: objectIdInput });
 const sceneResult = z.object({ scene: playableScene, sceneCount: z.number().int().positive() });
-// Rejections from Story Service that are passed to the player unchanged.
-const rejectedSceneCodes = new Set(['storyNotFound', 'storyNotPublished', 'sceneNotFound']);
+// Rejections from Story Service: the story was deleted or unpublished, or the saved scene is gone.
+// The player gets storyUnavailable (Application Model, Command getPlaythrough).
+const unavailableSceneCodes = new Set(['storyNotFound', 'storyNotPublished', 'sceneNotFound']);
 
 // The gateway waits serviceTimeoutMs for Gameplay. Story Service gets two thirds of it, so a
 // hanging Story Service ends as sceneLoadFailed from Gameplay, not as SERVICE_TIMEOUT from the gateway.
@@ -19,8 +20,9 @@ export const defaultSceneTimeoutMs = Math.max(1, Math.floor((serviceTimeoutMs * 
 // GET /api/playthroughs/get?id= (via gateway), profiles Users and Authorities.
 // Returns the player's playthrough with its current scene and decisions, the same shape as
 // playthrough/start and playthrough/chooseDecision, so the play screen can be reloaded
-// (Continue Playthrough). A finished playthrough returns its final scene without decisions.
-// Reading does not change the playthrough and is not audited.
+// (Continue Playthrough). A finished playthrough returns its final scene without decisions,
+// so the frontend can offer a new one. An abandoned playthrough (replaced by a restart) returns
+// playthroughAbandoned. Reading does not change the playthrough and is not audited.
 export function mountPlaythroughGet(router, {
   playthroughs, storyClient, token, sceneTimeoutMs = defaultSceneTimeoutMs,
 }) {
@@ -35,11 +37,14 @@ export function mountPlaythroughGet(router, {
         run = await playthroughs.get(id);
       } catch (error) {
         logError(error);
-        throw new AppError(500, 'playthroughLoadFailed', 'Hraní se nepodařilo načíst.', { playthroughId: id });
+        throw new AppError(500, 'playthroughLoadFailed', 'Uložený postup se nepodařilo načíst.', { id });
       }
-      if (!run) throw new AppError(404, 'playthroughNotFound', 'Hraní nebylo nalezeno.', { playthroughId: id });
+      if (!run) throw new AppError(404, 'playthroughNotFound', 'Hraní neexistuje.', { id });
       if (run.playerId !== playerId) {
-        throw new AppError(403, 'userNotAuthorized', 'Toto hraní patří jinému hráči.', { playthroughId: id });
+        throw new AppError(403, 'userNotAuthorized', 'Uživatel nemá oprávnění pokračovat v tomto hraní.', { id });
+      }
+      if (run.state === 'abandoned') {
+        throw new AppError(409, 'playthroughAbandoned', 'Hraní bylo ukončeno zahájením nového hraní.', { id });
       }
 
       let current;
@@ -49,9 +54,12 @@ export function mountPlaythroughGet(router, {
           requestId, timeoutMs: sceneTimeoutMs,
         }));
       } catch (error) {
-        if (error instanceof AppError && rejectedSceneCodes.has(error.code)) throw error;
+        if (error instanceof AppError && unavailableSceneCodes.has(error.code)) {
+          throw new AppError(404, 'storyUnavailable', 'Příběh nebo uložená scéna již nejsou dostupné.',
+            { storyId: run.storyId, currentSceneId: run.currentSceneId });
+        }
         logError(error);
-        throw new AppError(503, 'sceneLoadFailed', 'Scénu se nepodařilo načíst.', { playthroughId: id });
+        throw new AppError(503, 'sceneLoadFailed', 'Scénu se nepodařilo načíst.', { id });
       }
 
       const uuAppErrorMap = { ...req.uuAppErrorMap };
@@ -64,12 +72,14 @@ export function mountPlaythroughGet(router, {
         };
       } catch (error) {
         logError(error);
-        uuAppErrorMap.progressLoadFailed = { playthroughId: id };
+        uuAppErrorMap.progressLoadFailed = { id };
       }
 
-      const { storyId, storyName, state, currentSceneId, startedAt, updatedAt, finishedAt } = run;
+      const { storyId, storyName, state, currentSceneId, history, startedAt, updatedAt, finishedAt } = run;
       res.json({
-        playthrough: { id: run.id, storyId, storyName, state, currentSceneId, startedAt, updatedAt, finishedAt: finishedAt ?? null },
+        playthrough: {
+          id: run.id, storyId, storyName, state, currentSceneId, history, startedAt, updatedAt, finishedAt: finishedAt ?? null,
+        },
         currentScene: currentSceneDto(current.scene),
         progress,
         uuAppErrorMap,

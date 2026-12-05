@@ -2,6 +2,27 @@ import {
   DuplicateKeyError, fromDoc, isDuplicateKey, page, toObjectId,
 } from '../../../shared/db.js';
 
+// Maximální počet záznamů v history jednoho hraní (playthroughSchema, Limit List).
+export const maxHistoryEntries = 10000;
+
+// Starší záznamy ukládaly historii jako decisionHistory s časem decidedAt.
+// Data Model ji pojmenovává history s časem at. migrate() data převede, fromPlaythroughDoc čte obojí.
+function fromPlaythroughDoc(doc) {
+  if (!doc) return null;
+  const { decisionHistory, ...rest } = doc;
+  const legacy = (decisionHistory ?? []).map(({ sceneId, decisionId, decidedAt }) => ({ sceneId, decisionId, at: decidedAt }));
+  rest.history = [...legacy, ...(rest.history ?? [])];
+  return fromDoc(rest);
+}
+
+const migrateHistory = [
+  { $set: { history: { $concatArrays: [{ $map: {
+    input: '$decisionHistory',
+    in: { sceneId: '$$this.sceneId', decisionId: '$$this.decisionId', at: '$$this.decidedAt' },
+  } }, { $ifNull: ['$history', []] }] } } },
+  { $unset: 'decisionHistory' },
+];
+
 // Playthrough DAO: hraní příběhů (kolekce `playthroughs`, databáze Gameplay Service).
 // Scény a příběhy patří Story Service, tady jsou jen jejich id.
 export function createPlaythroughDao(db) {
@@ -24,6 +45,13 @@ export function createPlaythroughDao(db) {
       ]);
     },
 
+    // Převod starších záznamů na tvar z Data Modelu (decisionHistory/decidedAt → history/at).
+    // Idempotentní, spouští ho `npm run db:init`.
+    async migrate() {
+      const { modifiedCount } = await playthroughs.updateMany({ decisionHistory: { $exists: true } }, migrateHistory);
+      return modifiedCount;
+    },
+
     // Start Playthrough: nové hraní začíná na úvodní scéně.
     async create({ storyId, playerId, initialSceneId, storyName }, { now = new Date() } = {}) {
       const story = toObjectId(storyId);
@@ -35,7 +63,7 @@ export function createPlaythroughDao(db) {
         playerId,
         state: 'inProgress',
         currentSceneId: scene,
-        decisionHistory: [],
+        history: [],
         visitedSceneIds: [scene],
         startedAt: now,
         updatedAt: now,
@@ -43,7 +71,7 @@ export function createPlaythroughDao(db) {
       };
       try {
         const { insertedId } = await playthroughs.insertOne(doc);
-        return fromDoc({ _id: insertedId, ...doc });
+        return fromPlaythroughDoc({ _id: insertedId, ...doc });
       } catch (error) {
         if (isDuplicateKey(error)) throw new DuplicateKeyError('Hráč už má tento příběh rozehraný', error);
         throw error;
@@ -54,7 +82,7 @@ export function createPlaythroughDao(db) {
     async abandon(id, { now = new Date() } = {}) {
       const _id = toObjectId(id);
       if (!_id) return null;
-      return fromDoc(await playthroughs.findOneAndUpdate(
+      return fromPlaythroughDoc(await playthroughs.findOneAndUpdate(
         { _id, state: 'inProgress' },
         { $set: { state: 'abandoned', updatedAt: now } },
         { returnDocument: 'after' },
@@ -63,7 +91,14 @@ export function createPlaythroughDao(db) {
 
     async get(id) {
       const _id = toObjectId(id);
-      return _id ? fromDoc(await playthroughs.findOne({ _id })) : null;
+      if (!_id) return null;
+      let doc = await playthroughs.findOne({ _id });
+      // Starší záznam se převede při prvním načtení, aby kontrola délky history v recordDecision seděla.
+      if (doc?.decisionHistory) {
+        await playthroughs.updateOne({ _id, decisionHistory: { $exists: true } }, migrateHistory);
+        doc = await playthroughs.findOne({ _id });
+      }
+      return fromPlaythroughDoc(doc);
     },
 
     // Continue Playthrough: hraní hráče, výchozí jen rozehraná, naposledy hraná první.
@@ -74,7 +109,7 @@ export function createPlaythroughDao(db) {
         playthroughs.find(filter).sort({ updatedAt: -1, _id: -1 }).skip(skip).limit(limit).toArray(),
         playthroughs.countDocuments(filter),
       ]);
-      return { items: items.map(fromDoc), total };
+      return { items: items.map(fromPlaythroughDoc), total };
     },
 
     // Progress belongs to a player/story pair across all attempts. Legacy
@@ -98,13 +133,14 @@ export function createPlaythroughDao(db) {
     async findInProgress(storyId, playerId) {
       const story = toObjectId(storyId);
       if (!story) return null;
-      return fromDoc(await playthroughs.findOne(
+      return fromPlaythroughDoc(await playthroughs.findOne(
         { storyId: story, playerId, state: 'inProgress' }, { sort: { updatedAt: -1 } },
       ));
     },
 
     // Zapíše rozhodnutí a posune hráče do cílové scény. `finished: true` = cíl je koncová scéna.
     // Kontrola délky historie chrání i při souběhu s průchodem cyklem zpět do stejné scény.
+    // historyLength je délka history, kterou volající načetl; starší záznam s decisionHistory má 0.
     async recordDecision(id, {
       sceneId, decisionId, targetSceneId, finished = false, historyLength,
     }, { now = new Date() } = {}) {
@@ -115,13 +151,14 @@ export function createPlaythroughDao(db) {
       if (!_id || !scene || !decision || !target) return null;
       const $set = { currentSceneId: target, updatedAt: now };
       if (finished) Object.assign($set, { state: 'finished', finishedAt: now });
-      return fromDoc(await playthroughs.findOneAndUpdate(
+      if (historyLength !== undefined && historyLength >= maxHistoryEntries) return null;
+      return fromPlaythroughDoc(await playthroughs.findOneAndUpdate(
         {
           _id, state: 'inProgress', currentSceneId: scene,
-          ...(historyLength !== undefined && { [`decisionHistory.${historyLength}`]: { $exists: false } }),
+          ...(historyLength !== undefined && { [`history.${historyLength}`]: { $exists: false } }),
         },
         {
-          $push: { decisionHistory: { sceneId: scene, decisionId: decision, decidedAt: now } },
+          $push: { history: { sceneId: scene, decisionId: decision, at: now } },
           $addToSet: { visitedSceneIds: { $each: [scene, target] } },
           $set,
         },

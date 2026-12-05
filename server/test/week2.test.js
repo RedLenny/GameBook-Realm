@@ -117,11 +117,11 @@ test('catalogue and signed-in stats reader use saved ratings, including the zero
   };
   assert.equal((await get()).averageRating, null);
   assert.equal((await get()).ratingCount, 0);
-  for (const [i, value] of [5, 4, 2].entries()) {
-    await daos.discovery.ratings.create({ storyId: story.id, playerId: 'r' + i, playthroughId: id(), value });
+  for (const [i, stars] of [5, 4, 2].entries()) {
+    await daos.discovery.ratings.create({ storyId: story.id, playerId: 'r' + i, playthroughId: id(), stars });
   }
   await assert.rejects(daos.discovery.ratings.create({
-    storyId: story.id, playerId: 'r0', playthroughId: id(), value: 1,
+    storyId: story.id, playerId: 'r0', playthroughId: id(), stars: 1,
   }));
   const result = await get();
   assert.equal(result.averageRating, 3.7);

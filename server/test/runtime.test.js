@@ -121,7 +121,7 @@ test('running stack backfills the published catalogue and serves ratings, saved 
     for (const scene of scenes) await daos.story.scenes.upsert(scene);
     const playerId = 'runtime-player';
     const game = await daos.gameplay.playthroughs.create({ storyId: story.id, initialSceneId: scenes[0].id, playerId });
-    await daos.discovery.ratings.create({ storyId: story.id, playerId: 'voter', playthroughId: new ObjectId(), value: 4 });
+    await daos.discovery.ratings.create({ storyId: story.id, playerId: 'voter', playthroughId: new ObjectId(), stars: 4 });
     const ports = await allocatePorts();
     const token = 'test-service-credential';
     const sessionSecret = 'test-gateway-signing-secret';

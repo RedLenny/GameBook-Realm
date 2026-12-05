@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
+import { parseAuthorities } from '../src/config.js';
 import { createAuditApp } from '../src/services/audit/app.js';
 import { createStoryApp } from '../src/services/story/app.js';
 import { createSceneDao } from '../src/services/story/dao/sceneDao.js';
@@ -64,7 +65,7 @@ before(async () => {
   await scenes.ensureIndexes();
   await service('audit', createAuditApp);
   await service('story', createStoryApp);
-  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret } }));
+  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }));
 });
 after(async () => {
   await Promise.all(servers.map((server) => new Promise((resolve) => {
@@ -216,4 +217,45 @@ test('scene/update turns a scene into final only if no decision appears in betwe
   await scenes.addDecision(source.id, { text: 'Odejít', targetSceneId: target.id });
   assert.equal(await scenes.update(source.id, { type: 'final' }), null);
   assert.equal((await scenes.get(source.id)).type, 'regular');
+});
+
+// ---------- Sprint 2 testing: profiles in the audit log and database failures ----------
+
+test('scene/update: Authorities do not edit foreign drafts and the audit records their real profiles', async () => {
+  const story = await draft();
+  const scene = await addScene(story.id);
+  await expectError(await update(full(scene, { name: 'Moderace' }), { as: 'moderator' }), 403, 'userNotAuthorized', { id: scene.id });
+  const denied = await auditLog().findOne({ entityId: scene.id, actorId: 'moderator' });
+  assert.deepEqual(denied.actorProfiles, ['Users', 'Authorities']);
+  assert.equal((await scenes.get(scene.id)).name, 'Rozhovor v kavárně');
+});
+
+test('scene/update maps a database failure to sceneUpdateFailed and audits the error', async () => {
+  const story = await draft();
+  const scene = await addScene(story.id);
+  const real = client.db('sceneUpdate_story');
+  const failingScenes = new Proxy(real.collection('scenes'), {
+    get: (target, key) => (key === 'findOneAndUpdate'
+      ? async () => { throw new Error('connection reset'); }
+      : Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
+  });
+  const url = await serve(createStoryApp({
+    db: { collection: (name) => (name === 'scenes' ? failingScenes : real.collection(name)) }, token, clients,
+  }));
+  const original = console.error;
+  console.error = () => {};
+  let res;
+  try {
+    res = await fetch(url + '/api/stories/scene/update', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-service-token': token, 'x-player-id': 'jan' },
+      body: JSON.stringify(full(scene, { name: 'Nový název' })),
+    });
+  } finally {
+    console.error = original;
+  }
+  await expectError(res, 500, 'sceneUpdateFailed', { id: scene.id });
+  const record = await auditLog().findOne({ entityId: scene.id, result: 'error' });
+  assert.equal(record.errorCode, 'sceneUpdateFailed');
+  assert.equal((await scenes.get(scene.id)).name, 'Rozhovor v kavárně');
 });

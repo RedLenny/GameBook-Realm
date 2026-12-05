@@ -10,10 +10,9 @@ import { story as seedStory, scenes as seedScenes, AUTHOR_ID } from '../src/seed
 import { createAuditApp } from '../src/services/audit/app.js';
 import { createDiscoveryApp } from '../src/services/discovery/app.js';
 import { createStoryApp } from '../src/services/story/app.js';
-import { sceneLimits } from '../src/services/story/limits.js';
 import { createServiceClient } from '../src/shared/serviceClient.js';
 
-// decision/create (Command addDecision), story/get, story/list a interní story/getPlayable.
+// Supporting endpoints: story/get, story/list a interní story/getPlayable.
 // Jan (autor seedu „Ztracený důkaz“) píše příběh, Petr je hráč.
 const token = 'story-commands-test-service';
 const sessionSecret = 'story-commands-test-session-secret';
@@ -46,7 +45,6 @@ function call(path, { body, query, as = JAN } = {}) {
     ...(body && { body: JSON.stringify(body) }),
   });
 }
-const addDecision = (body, options) => call('/decision/create', { body, ...options });
 async function expectError(res, status, code, details) {
   assert.equal(res.status, status);
   const error = await res.json();
@@ -54,7 +52,6 @@ async function expectError(res, status, code, details) {
   if (details) assert.deepEqual(error.details, details);
   return error;
 }
-const auditLog = () => db('audit').collection('auditLog');
 
 // Koncept Jana se scénami podle potřeby testu.
 async function draft({ authorId = JAN, name = 'Ztracený důkaz' } = {}) {
@@ -82,107 +79,7 @@ after(async () => {
   await mongo?.stop();
 });
 
-// ---------- decision/create ----------
-
-test('decision/create links two scenes of the author\'s draft and audits it', async () => {
-  const story = await draft();
-  const cafe = await addScene(story.id, 'Rozhovor v kavárně');
-  const kitchen = await addScene(story.id, 'Prohlídka kuchyně');
-
-  const res = await addDecision({ sceneId: cafe.id, text: '  Nenápadně nahlédnout do kuchyně ', targetSceneId: kitchen.id });
-  assert.equal(res.status, 201);
-  const { scene, uuAppErrorMap } = await res.json();
-  assert.deepEqual(uuAppErrorMap, {});
-  assert.equal(scene.id, cafe.id);
-  assert.equal(scene.decisions.length, 1);
-  const [decision] = scene.decisions;
-  assert.match(decision.id, /^[0-9a-f]{24}$/);
-  assert.equal(decision.text, 'Nenápadně nahlédnout do kuchyně');
-  assert.equal(decision.targetSceneId, kitchen.id);
-  assert.ok(new Date(scene.updatedAt) >= new Date(cafe.updatedAt));
-
-  const stored = await daos.story.scenes.get(cafe.id);
-  assert.deepEqual(stored.decisions, scene.decisions);
-  const record = await auditLog().findOne({ operation: 'decision/create', entityId: decision.id });
-  assert.equal(record.result, 'success');
-  assert.equal(record.entityType, 'decision');
-  assert.equal(record.actorId, JAN);
-  assert.equal(record.storyId.toHexString(), story.id);
-  assert.deepEqual(record.detail, { sceneId: cafe.id, targetSceneId: kitchen.id });
-});
-
-test('decision/create enforces the story structure rules', async () => {
-  const story = await draft();
-  const start = await addScene(story.id, 'Příchod', 'initial');
-  const end = await addScene(story.id, 'Konec', 'final');
-  const other = await addScene((await draft({ name: 'Jiný příběh' })).id, 'Cizí scéna');
-  const missing = new ObjectId().toHexString();
-  const text = 'Pokračovat';
-
-  await expectError(await addDecision({ sceneId: end.id, text, targetSceneId: start.id }),
-    409, 'finalSceneDecisionForbidden', { sceneId: end.id, type: 'final' });
-  await expectError(await addDecision({ sceneId: start.id, text, targetSceneId: start.id }),
-    400, 'targetSceneSameAsSource', { sceneId: start.id, targetSceneId: start.id });
-  await expectError(await addDecision({ sceneId: start.id, text, targetSceneId: other.id }),
-    400, 'targetSceneDifferentStory', { sceneId: start.id, targetSceneId: other.id });
-  await expectError(await addDecision({ sceneId: start.id, text, targetSceneId: missing }),
-    404, 'targetSceneNotFound', { targetSceneId: missing });
-  await expectError(await addDecision({ sceneId: missing, text, targetSceneId: start.id }),
-    404, 'sceneNotFound', { sceneId: missing });
-  assert.deepEqual((await daos.story.scenes.get(start.id)).decisions, []);
-
-  // Rozhodnutí do koncové scény je v pořádku.
-  assert.equal((await addDecision({ sceneId: start.id, text, targetSceneId: end.id })).status, 201);
-  const denied = await auditLog().countDocuments({ operation: 'decision/create', storyId: new ObjectId(story.id), result: 'denied' });
-  assert.equal(denied, 4, 'každé zamítnutí s nalezenou scénou má záznam v audit logu');
-});
-
-test('decision/create allows only the author and only in a draft', async () => {
-  const story = await draft();
-  const a = await addScene(story.id, 'A');
-  const b = await addScene(story.id, 'B');
-  const body = { sceneId: a.id, text: 'Dál', targetSceneId: b.id };
-
-  await expectError(await addDecision(body, { as: PETR }), 403, 'userNotAuthorized', { sceneId: a.id });
-  await daos.story.stories.publish(story.id);
-  await expectError(await addDecision(body), 409, 'storyNotEditable', { storyId: story.id, state: 'published' });
-  assert.deepEqual((await daos.story.scenes.get(a.id)).decisions, []);
-});
-
-test('decision/create keeps at most 20 decisions per scene, also under concurrent requests', async () => {
-  const story = await draft();
-  const source = await addScene(story.id, 'Rozcestí');
-  const target = await addScene(story.id, 'Cíl');
-  const max = sceneLimits.maxDecisionsPerScene;
-  for (let i = 0; i < max - 1; i++) {
-    await daos.story.scenes.addDecision(source.id, { text: 'Volba ' + i, targetSceneId: target.id });
-  }
-  const body = (text) => ({ sceneId: source.id, text, targetSceneId: target.id });
-  const results = await Promise.all([addDecision(body('Souběžná 1')), addDecision(body('Souběžná 2'))]);
-  const statuses = results.map((res) => res.status).sort();
-  assert.deepEqual(statuses, [201, 409]);
-  const rejected = results.find((res) => res.status === 409);
-  await expectError(rejected, 409, 'decisionLimitExceeded', { sceneId: source.id, maxDecisionsPerScene: max });
-  assert.equal((await daos.story.scenes.get(source.id)).decisions.length, max);
-});
-
-test('decision/create validates dtoIn, warns about unsupported keys and requires a session', async () => {
-  const story = await draft();
-  const a = await addScene(story.id, 'A');
-  const b = await addScene(story.id, 'B');
-
-  const blank = await expectError(await addDecision({ sceneId: a.id, text: '   ', targetSceneId: b.id }), 400, 'invalidDtoIn');
-  assert.ok(blank.details.invalidValueKeyMap.text);
-  const missing = await expectError(await addDecision({ sceneId: a.id }), 400, 'invalidDtoIn');
-  assert.deepEqual(Object.keys(missing.details.missingKeyMap).sort(), ['targetSceneId', 'text']);
-  await expectError(await addDecision({ sceneId: a.id, text: 'x'.repeat(256), targetSceneId: b.id }), 400, 'invalidDtoIn');
-
-  const res = await addDecision({ sceneId: a.id, text: 'Dál', targetSceneId: b.id, color: 'red' });
-  assert.equal(res.status, 201);
-  assert.deepEqual((await res.json()).uuAppErrorMap, { unsupportedKeys: { unsupportedKeyList: ['color'] } });
-
-  await expectError(await addDecision({ sceneId: a.id, text: 'Dál', targetSceneId: b.id }, { as: null }), 401, 'NOT_AUTHENTICATED');
-});
+// decision/create: test/decisionCreate.test.js
 
 // ---------- story/get ----------
 
@@ -285,69 +182,4 @@ test('story/getPlayable hides draft content, reports unknown stories and is inte
   assert.equal((await fetch(gateway + '/internal/story/getPlayable?id=' + story.id)).status, 404);
 });
 
-const removeScene = (sceneId, as) => call('/scene/delete', { body: { sceneId }, as });
-const publish = (storyId, as) => call('/story/publish', { body: { storyId }, as });
-
-test('scene/delete protects the initial and referenced scenes and deletes an unreferenced draft scene', async () => {
-  const { id: storyId } = await draft();
-  const start = await addScene(storyId, 'Začátek', 'initial');
-  const ending = await addScene(storyId, 'Výsledek', 'final');
-  const extra = await addScene(storyId, 'Scéna navíc');
-  const { decision } = await daos.story.scenes.addDecision(start.id, { text: 'Dál', targetSceneId: ending.id });
-
-  await expectError(await removeScene(extra.id, null), 401, 'NOT_AUTHENTICATED');
-  await expectError(await removeScene(extra.id, PETR), 403, 'userNotAuthorized');
-  await expectError(await removeScene(start.id), 409, 'initialSceneDeleteForbidden');
-  const blocked = await expectError(await removeScene(ending.id), 409, 'sceneHasIncomingDecisions');
-  assert.deepEqual(blocked.details.incomingDecisions, [
-    { sceneId: start.id, sceneName: start.name, decisionId: decision.id, text: 'Dál' },
-  ]);
-  assert.equal((await removeScene(extra.id)).status, 200);
-  assert.equal(await daos.story.scenes.get(extra.id), null);
-  await expectError(await removeScene(extra.id), 404, 'sceneNotFound');
-  await expectError(await removeScene(seedScenes.at(-1).id), 409, 'storyNotEditable');
-});
-
-test('a concurrent decision and scene deletion cannot leave a dangling reference', async () => {
-  const { id: storyId } = await draft();
-  const start = await addScene(storyId, 'Začátek', 'initial');
-  const ending = await addScene(storyId, 'Výsledek', 'final');
-  const [addition, deletion] = await Promise.all([
-    addDecision({ sceneId: start.id, targetSceneId: ending.id, text: 'Dál' }), removeScene(ending.id),
-  ]);
-  if (addition.status === 201) {
-    await expectError(deletion, 409, 'sceneHasIncomingDecisions');
-  } else {
-    assert.equal(deletion.status, 200);
-    await expectError(addition, 404, 'targetSceneNotFound');
-  }
-  const source = await daos.story.scenes.get(start.id);
-  assert.equal(source.decisions.length === 1, Boolean(await daos.story.scenes.get(ending.id)));
-});
-
-test('story/publish validates starts, endings and dead ends, and indexes a valid story with a cycle', async () => {
-  const { id: storyId } = await draft();
-  await expectError(await publish(storyId, null), 401, 'NOT_AUTHENTICATED');
-  await expectError(await publish(storyId, PETR), 403, 'userNotAuthorized');
-  await expectError(await publish(storyId), 409, 'invalidInitialSceneCount');
-  const start = await addScene(storyId, 'Začátek', 'initial');
-  const turn = await addScene(storyId, 'Rozcestí');
-  await expectError(await publish(storyId), 409, 'finalSceneNotFound');
-  const ending = await addScene(storyId, 'Výsledek', 'final');
-  const link = (source, target) => daos.story.scenes.addDecision(source.id, { text: 'Dál', targetSceneId: target.id });
-  await link(start, turn);
-  await link(turn, start);
-  const blocked = await expectError(await publish(storyId), 409, 'storyHasDeadEnds');
-  assert.deepEqual(blocked.details.sceneIds, [start.id, turn.id]);
-  assert.equal((await daos.story.stories.get(storyId)).state, 'draft');
-
-  await link(turn, ending);
-  const res = await publish(storyId);
-  assert.equal(res.status, 200);
-  const body = await res.json();
-  assert.equal(body.story.state, 'published');
-  assert.ok(body.story.publishedAt);
-  assert.deepEqual(body.uuAppErrorMap, {});
-  assert.ok(await db('discovery').collection('storyIndex').findOne({ _id: new ObjectId(storyId) }));
-  await expectError(await publish(storyId), 409, 'storyNotEditable');
-});
+// scene/delete: test/sceneDelete.test.js, story/publish: test/storyPublish.test.js
