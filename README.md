@@ -123,6 +123,13 @@ Import z `../components/index.js`:
 - `ConfirmDialog`: potvrzení akce (mazání, publikace). `details` jsou další řádky pod otázkou, `destructive` ukáže varovný trojúhelník a červené tlačítko. `onConfirm` může vrátit promise, dialog počká a chybu ukáže v sobě. Pro jednoduché ano/ne stačí `const confirm = useConfirm(); if (await confirm({ title, confirmLabel, destructive: true })) …`.
 - `useMessages()`: krátké zprávy po akci, `messages.success('Scéna byla uložena.')`, `messages.error(error)`.
 
+### Hraní příběhu (`client/src/playthrough/`)
+
+- `SceneCard`: scéna s typem, textem a rozhodnutími jako tlačítky, `<SceneCard scene={currentScene} onChoose={(decision) => …} choosingId={…} />`.
+- `useStartPlaythrough(storyId)`: zahájení hraní (BUC Start Playthrough), vrací úvodní scénu, výběr rozhodnutí a stav „příběh už je rozehraný“ pro `InProgressDialog`.
+- `PlaythroughError` + `START_ERRORS` / `CONTINUE_ERRORS` / `CHOOSE_ERRORS`: chybové hlášky z BUC (A1–A6) podle kódu z backendu.
+- Výsledek `playthrough/start` a `chooseDecision` se ukládá pod `playthroughKey(id)`, takže obrazovka hraní (`/play/:id`) ho nemusí znovu načítat.
+
 ### Přihlášení a session (`routes/Login.jsx`, `uve/SessionHandler.jsx`, `uve/session.js`)
 
 - Tlačítko „Přihlásit se účtem Google“ přesměruje celou stránku na `/api/auth/google`. S mock daty se rovnou přihlásí testovací uživatel.
