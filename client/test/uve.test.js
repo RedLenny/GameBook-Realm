@@ -68,13 +68,18 @@ async function render(path, user = petr) {
 
 const screens = [
   [() => paths.storyLibrary, 'Katalog příběhů'],
-  [() => paths.story('6720a1f0c2b5a1d3e4f50001'), 'Detail příběhu'],
   [() => paths.myStories, 'Moje příběhy'],
   [() => paths.myPlaythroughs, 'Moje hraní'],
   [() => paths.storyEditor('abc'), 'Editor příběhu'],
   [() => paths.play('abc'), 'Hraní příběhu'],
   [() => paths.auditLog, 'Audit log', boss],
 ];
+
+test('the story detail loads its story inside the layout (the page itself is tested in startPlaythrough.test.js)', async () => {
+  const { html } = await render(paths.story('6720a1f0c2b5a1d3e4f50001'));
+  assert.match(html, /Načítám příběh…/);
+  assert.match(html, /aria-label="Hlavní navigace"/);
+});
 
 test('every screen renders its heading inside the layout with the navigation', async () => {
   for (const [path, title, user] of screens) {
