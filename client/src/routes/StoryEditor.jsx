@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Box, Button, Chip, List, ListItemButton, ListItemText, Paper, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader.jsx';
+import SceneForm from '../components/SceneForm.jsx';
 import QueryState from '../components/QueryState.jsx';
 import { storyKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
@@ -121,15 +122,22 @@ function SceneList({ scenes, selectedId, onSelect }) {
 
 function SceneDetail({ scene, sceneList, editable, onSelect }) {
   const target = (id) => sceneList.find((item) => item.id === id);
+  // Edit Scene: the scene text turns into the SceneForm (scene/update); saving refreshes the story (storyKey).
+  const [editing, setEditing] = useState(false);
   return (
     <>
       <Paper variant="outlined" component="section" aria-label={`Scéna ${scene.name}`} sx={{ p: 3 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
           <Typography variant="h2" sx={{ fontSize: '1.25rem', fontWeight: 700 }}>{scene.name}</Typography>
-          <Chip label={sceneTypeLabel(scene.type)} size="small" color={scene.type === 'final' ? 'success' : 'default'} />
-          {/* Edit Scene and Delete Scene (FE components) go here, shown only when `editable`. */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Chip label={sceneTypeLabel(scene.type)} size="small" color={scene.type === 'final' ? 'success' : 'default'} />
+            {editable && !editing && <Button size="small" variant="outlined" onClick={() => setEditing(true)}>Upravit scénu</Button>}
+            {/* Delete Scene (FE components) goes here, shown only when `editable`. */}
+          </Box>
         </Box>
-        <Typography sx={{ whiteSpace: 'pre-line', lineHeight: 1.7 }}>{scene.content}</Typography>
+        {editable && editing
+          ? <SceneForm scene={scene} onSaved={() => setEditing(false)} onCancel={() => setEditing(false)} />
+          : <Typography sx={{ whiteSpace: 'pre-line', lineHeight: 1.7 }}>{scene.content}</Typography>}
       </Paper>
 
       <Paper variant="outlined" component="section" aria-label="Rozhodnutí scény" sx={{ p: 3 }}>

@@ -306,3 +306,29 @@ test('play keeps the scene when saving a decision fails', async () => {
   await settle(() => /Nepodařilo se uložit váš postup/.test(text()));
   assert.match(text(), /Příchod do kavárny/);
 });
+
+// --- Story Editor: Edit Scene (SceneForm) ---
+
+test('story editor lets the author edit a scene of a draft and shows the saved scene', async () => {
+  const { story } = await mockApi.storyCreate({ name: 'Koncept k úpravě', description: 'Popis', genre: 'Detektivka' });
+  const { scene } = await mockApi.sceneCreate({ storyId: story.id, name: 'Původní název', content: 'Původní text', type: 'initial' });
+  await mountApp(`${paths().storyEditor(story.id)}?scene=${scene.id}`, { user: petr });
+  await settle(() => buttons('Upravit scénu').length === 1);
+
+  await click('Upravit scénu');
+  assert.equal(buttons('Upravit scénu').length, 0);
+  await type('Název scény', 'Nový název');
+  await click('Uložit scénu');
+  await settle(() => buttons('Upravit scénu').length === 1);
+
+  assert.match(text(), /Scéna byla uložena\./);
+  assert.match(text(), /Nový název/);
+  assert.doesNotMatch(text(), /Původní název/);
+});
+
+test('story editor offers no scene editing for a published story', async () => {
+  await mountApp(paths().storyEditor(STORY), { user: JAN });
+  await settle(() => sceneCards().length === 1);
+  assert.match(text(), /Příběh je publikovaný/);
+  assert.equal(buttons('Upravit scénu').length, 0);
+});
