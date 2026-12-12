@@ -11,7 +11,6 @@ const TYPE_LABELS = { initial: 'Úvodní scéna', final: 'Koncová scéna' };
  */
 export default function SceneCard({ scene, onChoose, choosingId, disabled = false, heading = 'Co uděláte?', children }) {
   const decisions = scene.decisionList ?? [];
-  const busy = Boolean(choosingId);
   return (
     <Paper variant="outlined" component="section" aria-label={`Scéna ${scene.name}`} sx={{ overflow: 'hidden' }}>
       <Box sx={{
@@ -25,30 +24,38 @@ export default function SceneCard({ scene, onChoose, choosingId, disabled = fals
         <Typography sx={{ whiteSpace: 'pre-line', fontSize: '1.05rem', lineHeight: 1.7 }}>{scene.content}</Typography>
 
         {decisions.length > 0 && (
-          <>
-            {heading && <Typography variant="h3" sx={{ fontSize: '1.1rem', fontWeight: 700, mt: 3, mb: 1.5 }}>{heading}</Typography>}
-            <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.25 }}>
-              {decisions.map((decision) => (
-                <li key={decision.id}>
-                  <Button
-                    fullWidth variant="outlined" color="inherit" disabled={disabled || busy}
-                    onClick={() => onChoose?.(decision)}
-                    endIcon={choosingId === decision.id ? <CircularProgress size={18} color="inherit" /> : <ChevronIcon />}
-                    sx={{
-                      justifyContent: 'space-between', textAlign: 'left', fontWeight: 500, py: 1.25, px: 2,
-                      borderColor: 'divider', bgcolor: 'background.paper',
-                      '&:hover': { borderColor: 'primary.main', bgcolor: 'primary.light' },
-                    }}
-                  >
-                    {decision.text}
-                  </Button>
-                </li>
-              ))}
-            </Box>
-          </>
+          <DecisionList decisions={decisions} heading={heading} onChoose={onChoose} choosingId={choosingId} disabled={disabled} />
         )}
         {children && <Box sx={{ mt: 2.5, display: 'grid', gap: 2 }}>{children}</Box>}
       </Box>
     </Paper>
+  );
+}
+
+// Decisions of a scene as full-width buttons with an arrow ("Co uděláte?"), one per row.
+export function DecisionList({ decisions, heading = 'Co uděláte?', onChoose, choosingId, disabled = false }) {
+  const busy = Boolean(choosingId);
+  return (
+    <>
+      {heading && <Typography variant="h3" sx={{ fontSize: '1.1rem', fontWeight: 700, mt: 3, mb: 1.5 }}>{heading}</Typography>}
+      <Box component="ul" aria-label="Rozhodnutí" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.25 }}>
+        {decisions.map((decision) => (
+          <li key={decision.id}>
+            <Button
+              fullWidth variant="outlined" color="inherit" disabled={disabled || busy}
+              onClick={() => onChoose?.(decision)}
+              endIcon={choosingId === decision.id ? <CircularProgress size={18} color="inherit" /> : <ChevronIcon />}
+              sx={{
+                justifyContent: 'space-between', textAlign: 'left', fontWeight: 500, py: 1.25, px: 2,
+                borderColor: 'divider', bgcolor: 'background.paper',
+                '&:hover': { borderColor: 'primary.main', bgcolor: 'primary.light' },
+              }}
+            >
+              {decision.text}
+            </Button>
+          </li>
+        ))}
+      </Box>
+    </>
   );
 }

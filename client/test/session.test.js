@@ -157,7 +157,7 @@ test('back from Google the app opens the remembered address', async () => {
 
 test('401 from any API call ends the session: login with returnTo and an expired note', async () => {
   const app = await mountApp('/my/playthroughs', { user: petr });
-  assert.equal(document.querySelector('h1').textContent, 'Moje hraní');
+  assert.equal(document.querySelector('h1').textContent, 'Moje rozehrané příběhy');
   await act(async () => {
     apiClient.notifyUnauthorized(new apiClient.ApiError({ status: 401, code: 'NOT_AUTHENTICATED', message: 'Nejste přihlášen.' }));
     await wait(10);

@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+import react from '@vitejs/plugin-react';
+import { createServer } from 'vite';
+
+// Continue Playthrough FE in a DOM (jsdom): list of playthroughs in progress, resumed scene, decisions, errors A1–A6.
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
+for (const key of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'getComputedStyle', 'requestAnimationFrame',
+  'cancelAnimationFrame', 'MutationObserver', 'KeyboardEvent', 'MouseEvent', 'Event', 'DocumentFragment', 'sessionStorage']) {
+  Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+let vite;
+let React;
+let act;
+let createRoot;
+let router;
+let ui;
+let routes;
+let apiClient;
+let playthrough;
+let mockApi;
+const mounted = [];
+const queryClients = [];
+
+const petr = {
+  id: '100000000000000000002', name: 'Petr', email: 'petr@example.com', profileList: ['Users'],
+  sessionExpiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+};
+
+before(async () => {
+  vite = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    configFile: false,
+    plugins: [react()],
+    appType: 'custom',
+    logLevel: 'silent',
+    server: { middlewareMode: true, hmr: false, watch: null },
+  });
+  const load = (path) => vite.ssrLoadModule(path);
+  ({ default: React, act } = await import('react'));
+  ({ createRoot } = await import('react-dom/client'));
+  router = await import('react-router-dom');
+  ui = await load('/src/uve/AppProviders.jsx');
+  ({ routes } = await load('/src/uve/routes.jsx'));
+  playthrough = await load('/src/playthrough/index.js');
+  apiClient = await load('/src/api/apiClient.js');
+  mockApi = await load('/src/api/mockApi.js');
+});
+
+async function unmountAll() {
+  while (mounted.length) {
+    const root = mounted.pop();
+    await act(async () => root.unmount());
+  }
+}
+
+after(async () => {
+  await unmountAll();
+  for (const queryClient of queryClients) queryClient.clear();
+  await vite.close();
+  dom.window.close();
+});
+
+const h = (...args) => React.createElement(...args);
+const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+const text = () => document.body.textContent;
+async function click(label) {
+  const target = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === label);
+  assert.ok(target, `button "${label}" not found in: ${text()}`);
+  await act(async () => {
+    target.click();
+    await wait(10);
+  });
+}
+async function settle(check, timeout = 2000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    await act(async () => wait(20));
+    if (check()) return;
+  }
+  assert.fail(`timed out, page: ${text()}`);
+}
+
+// Mounts the whole app at `path`. `user` presets the signed-in user (null = signed out).
+async function mountApp(path, { user, api = mockApi, mock = false } = {}) {
+  await unmountAll();
+  document.body.innerHTML = '<div id="root"></div>';
+  const queryClient = ui.createQueryClient();
+  queryClients.push(queryClient);
+  if (user !== undefined) queryClient.setQueryData(['auth', 'me'], user);
+  const memory = router.createMemoryRouter(routes, { initialEntries: [path] });
+  const root = createRoot(document.getElementById('root'));
+  mounted.push(root);
+  await act(async () => {
+    root.render(h(ui.AppProviders, { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
+      h(router.RouterProvider, { router: memory })));
+    await wait(10);
+  });
+  return { memory, queryClient };
+}
+const where = ({ memory }) => memory.state.location.pathname + memory.state.location.search;
+
+const buttons = (label) => [...document.querySelectorAll('button, a')].filter((item) => item.textContent.trim() === label);
+const decisionButtons = () => [...document.querySelectorAll('ul[aria-label="Rozhodnutí"] button')];
+const apiError = (status, code) => new apiClient.ApiError({ status, code, message: `backend: ${code}`, requestId: 'r-2' });
+async function press(element) {
+  await act(async () => {
+    element.click();
+    await wait(10);
+  });
+}
+
+const scene = (id, name, decisions = [], type = 'regular') => ({
+  id, name, type, content: `Text scény ${name}.`, decisionList: decisions.map(([decisionId, text]) => ({ id: decisionId, text })),
+});
+const kitchen = scene('s-kitchen', 'Prohlídka kuchyně', [['d-fridge', 'Zkontrolovat lednici.'], ['d-desk', 'Prohlédnout pracovní desku.']]);
+const fridge = scene('s-fridge', 'Lednice', [['d-back', 'Vrátit se do kavárny.']]);
+const ending = scene('s-end', 'Důkaz nalezen', [], 'final');
+const run = (state = 'inProgress', currentScene = kitchen) => ({
+  playthrough: { id: 'run-1', storyId: 'story-1', storyName: 'Ztracený důkaz', state, currentSceneId: currentScene.id },
+  currentScene,
+  progress: { visitedSceneCount: 12, totalSceneCount: 25, percent: 48 },
+});
+
+test('A1: without playthroughs in progress the list points to the catalog', async () => {
+  await mountApp('/my/playthroughs', { user: petr, api: { ...mockApi, playthroughList: async () => ({ itemList: [] }) } });
+  await settle(() => /Žádné rozehrané příběhy/.test(text()));
+  assert.match(text(), /Nemáte žádné rozehrané příběhy\. Vyberte si příběh z katalogu a začněte hrát\./);
+  assert.ok(document.querySelector('a[href="/stories"]'));
+});
+
+test('the list shows progress and last played; "Pokračovat" resumes from the saved scene', async () => {
+  const now = new Date();
+  const lists = [];
+  const gets = [];
+  const api = {
+    ...mockApi,
+    playthroughList: async (dtoIn) => {
+      lists.push(dtoIn.state);
+      return {
+        itemList: [
+          { id: 'run-1', storyId: 'story-1', storyName: 'Ztracený důkaz', state: 'inProgress', updatedAt: now.toISOString(), progressPercent: 48 },
+          { id: 'run-2', storyId: 'story-2', storyName: 'Tajemství panství', state: 'inProgress', updatedAt: '2025-01-12T09:14:00Z', progressPercent: 20 },
+        ],
+      };
+    },
+    playthroughGet: async (id) => { gets.push(id); return run(); },
+    playthroughChooseDecision: async ({ playthroughId, decisionId }) => {
+      assert.deepEqual([playthroughId, decisionId], ['run-1', 'd-fridge']);
+      return { ...run('inProgress', fridge), progress: { visitedSceneCount: 13, totalSceneCount: 25, percent: 52 } };
+    },
+  };
+  const app = await mountApp('/my/playthroughs', { user: petr, api });
+  await settle(() => document.querySelectorAll('article').length === 2);
+  assert.deepEqual(lists, ['inProgress']);
+  assert.match(text(), /Moje rozehrané příběhy/);
+  assert.match(text(), /48 %/);
+  assert.match(text(), new RegExp(`Naposledy hráno: ${playthrough.formatLastPlayed(now.toISOString())}`));
+  assert.match(text(), /Naposledy hráno: 12\. 1\. 2025/);
+
+  await press(document.querySelector('article a[href="/play/run-1"]'));
+  await settle(() => where(app) === '/play/run-1' && decisionButtons().length === 2);
+  assert.deepEqual(gets, ['run-1']);
+  assert.equal(document.querySelector('h1').textContent, 'Prohlídka kuchyně');
+  assert.match(text(), /ZTRACENÝ DŮKAZ|Ztracený důkaz/);
+  assert.match(text(), /Pokračujete od naposledy uloženého postupu\./);
+  assert.match(text(), /48 % \(12 \/ 25 scén\)/);
+  assert.match(text(), /Co uděláte\?/);
+  assert.ok(buttons('Uložit a odejít').some((item) => item.getAttribute('href') === '/my/playthroughs'));
+
+  await press(decisionButtons()[0]);
+  await settle(() => document.querySelector('h1').textContent === 'Lednice');
+  assert.doesNotMatch(text(), /Pokračujete od naposledy uloženého postupu/, 'only when resumed');
+  assert.match(text(), /52 % \(13 \/ 25 scén\)/);
+});
+
+test('after the start the playthrough screen uses the kept scene without loading it again', async () => {
+  let gets = 0;
+  const api = { ...mockApi, playthroughGet: async () => { gets += 1; return run(); } };
+  const app = await mountApp('/my/playthroughs', { user: petr, api: { ...api, playthroughList: async () => ({ itemList: [] }) } });
+  app.queryClient.setQueryData(playthrough.playthroughKey('run-1'), run());
+  await act(async () => {
+    app.memory.navigate('/play/run-1');
+    await wait(20);
+  });
+  await settle(() => document.querySelector('h1')?.textContent === 'Prohlídka kuchyně');
+  assert.equal(gets, 0);
+  assert.doesNotMatch(text(), /Pokračujete od naposledy uloženého postupu/);
+});
+
+test('loading errors use the messages of the BUC (A2, A4, A5)', async () => {
+  const cases = [
+    ['userNotAuthorized', 403, /Nemáte oprávnění pokračovat v tomto hraní\./, false],
+    ['storyUnavailable', 404, /V hraní nelze pokračovat, protože příběh nebo uložená scéna již nejsou dostupné\./, false],
+    ['playthroughLoadFailed', 500, /Nepodařilo se načíst uložený postup\. Zkuste to prosím znovu\./, true],
+  ];
+  for (const [code, status, message, retry] of cases) {
+    let calls = 0;
+    const api = { ...mockApi, playthroughGet: async () => { calls += 1; if (calls === 1) throw apiError(status, code); return run(); } };
+    await mountApp('/play/run-1', { user: petr, api });
+    await settle(() => message.test(text()));
+    assert.equal(buttons('Zkusit znovu').length, retry ? 1 : 0, code);
+    assert.ok(document.querySelector('a[href="/my/playthroughs"]'), `${code}: back to my playthroughs`);
+    if (retry) {
+      await press(buttons('Zkusit znovu')[0]);
+      await settle(() => document.querySelector('h1')?.textContent === 'Prohlídka kuchyně');
+    }
+  }
+});
+
+test('A6: a decision that was not saved keeps the last scene and can be sent again', async () => {
+  let attempts = 0;
+  const api = {
+    ...mockApi,
+    playthroughGet: async () => run(),
+    playthroughChooseDecision: async ({ decisionId }) => {
+      attempts += 1;
+      assert.equal(decisionId, 'd-desk');
+      if (attempts === 1) throw apiError(500, 'decisionSaveFailed');
+      return run('inProgress', fridge);
+    },
+  };
+  await mountApp('/play/run-1', { user: petr, api });
+  await settle(() => decisionButtons().length === 2);
+  await press(decisionButtons()[1]);
+  await settle(() => /Nepodařilo se uložit váš postup\. Zkuste to prosím znovu\./.test(text()));
+  assert.equal(document.querySelector('h1').textContent, 'Prohlídka kuchyně', 'last saved scene stays');
+  await press(buttons('Zkusit znovu')[0]);
+  await settle(() => document.querySelector('h1').textContent === 'Lednice');
+  assert.equal(attempts, 2);
+});
+
+test('a playthrough changed in another window is loaded again', async () => {
+  let gets = 0;
+  const api = {
+    ...mockApi,
+    playthroughGet: async () => { gets += 1; return gets === 1 ? run() : run('inProgress', fridge); },
+    playthroughChooseDecision: async () => { throw apiError(409, 'playthroughChanged'); },
+  };
+  await mountApp('/play/run-1', { user: petr, api });
+  await settle(() => decisionButtons().length === 2);
+  await press(decisionButtons()[0]);
+  await settle(() => document.querySelector('h1').textContent === 'Lednice');
+  assert.match(text(), /Hraní se mezitím změnilo/);
+  assert.equal(gets, 2);
+});
+
+test('A3: a finished playthrough shows the end and offers a new playthrough', async () => {
+  const api = { ...mockApi, playthroughGet: async () => run('finished', ending) };
+  await mountApp('/play/run-1', { user: petr, api });
+  await settle(() => /Konec příběhu/.test(text()));
+  assert.match(text(), /Dohráli jste příběh „Ztracený důkaz“/);
+  assert.equal(decisionButtons().length, 0);
+  assert.equal(buttons('Uložit a odejít').length, 0);
+  assert.ok(buttons('Hrát znovu').some((item) => item.getAttribute('href') === '/stories/story-1'));
+});
+
+test('formatLastPlayed says today, yesterday or the date', () => {
+  const now = new Date(2026, 11, 11, 22, 0);
+  assert.equal(playthrough.formatLastPlayed(new Date(2026, 11, 11, 14, 27).toISOString(), now), 'Dnes v 14:27');
+  assert.equal(playthrough.formatLastPlayed(new Date(2026, 11, 10, 21, 3).toISOString(), now), 'Včera v 21:03');
+  assert.equal(playthrough.formatLastPlayed(new Date(2025, 0, 12, 10, 14).toISOString(), now), '12. 1. 2025 v 10:14');
+  assert.equal(playthrough.formatLastPlayed('nonsense', now), '');
+});
