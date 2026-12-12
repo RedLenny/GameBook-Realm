@@ -1,0 +1,64 @@
+import { useEffect, useRef, useState } from 'react';
+import { Box, IconButton, InputAdornment, TextField } from '@mui/material';
+import { CloseIcon, SearchIcon } from './icons.jsx';
+
+// Longest query the backend accepts (searchStories, server/src/services/discovery/commands/storySearch.js).
+export const maxSearchLength = 120;
+
+/**
+ * Search field of the story catalogue. It reports the trimmed text with onSearch(query), after a short pause
+ * in typing, at once on Enter and with '' when cleared. The same query is never reported twice in a row.
+ *   <StorySearchBar value={query} onSearch={setQuery} />
+ * `value` is the current query of the screen (e.g. from the address); when it changes the field follows it.
+ */
+export default function StorySearchBar({
+  value = '', onSearch, delay = 400, label = 'Hledat příběh podle názvu', disabled = false, autoFocus = false,
+}) {
+  const [text, setText] = useState(value);
+  const reported = useRef(value.trim());
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
+
+  // The screen changed the query (back button, a link): follow it without reporting it again.
+  useEffect(() => {
+    reported.current = value.trim();
+    setText(value);
+  }, [value]);
+
+  const report = (raw) => {
+    const query = raw.trim();
+    if (query === reported.current) return;
+    reported.current = query;
+    onSearchRef.current?.(query);
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => report(text), delay);
+    return () => clearTimeout(timer);
+  }, [text, delay]);
+
+  const clear = () => {
+    setText('');
+    report('');
+  };
+
+  return (
+    <Box component="form" role="search" onSubmit={(event) => { event.preventDefault(); report(text); }}>
+      <TextField
+        type="search" fullWidth label={label} value={text} disabled={disabled} autoFocus={autoFocus}
+        onChange={(event) => setText(event.target.value)}
+        slotProps={{
+          htmlInput: { maxLength: maxSearchLength },
+          input: {
+            startAdornment: <InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>,
+            endAdornment: text && (
+              <InputAdornment position="end">
+                <IconButton size="small" aria-label="Vymazat hledání" onClick={clear} edge="end"><CloseIcon fontSize="small" /></IconButton>
+              </InputAdornment>
+            ),
+          },
+        }}
+      />
+    </Box>
+  );
+}
