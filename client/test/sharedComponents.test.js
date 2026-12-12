@@ -144,7 +144,7 @@ test('auth guard shows loading while the session is checked and an error with re
   answer = () => Promise.resolve(petr);
   const before = calls;
   await click('Zkusit znovu');
-  await settle(() => /Moje hraní/.test(document.querySelector('h1')?.textContent ?? ''));
+  await settle(() => /Moje rozehrané příběhy/.test(document.querySelector('h1')?.textContent ?? ''));
   assert.ok(calls > before);
 });
 
