@@ -39,7 +39,7 @@ export function mountPlaythroughStart(router, { playthroughs, storyClient, audit
       const { storyId, restart } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId,
+        actorId: playerId, actorName: req.playerName,
         actorProfiles: req.playerProfiles,
         operation: OPERATION,
         entityType: 'playthrough',

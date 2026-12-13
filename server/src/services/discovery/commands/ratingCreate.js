@@ -32,7 +32,7 @@ export function mountRatingCreate(router, { ratings, gameplay, findPublishedStor
       const { playthroughId, stars } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId,
+        actorId: playerId, actorName: req.playerName,
         actorProfiles: req.playerProfiles,
         operation: OPERATION,
         entityType: 'rating',

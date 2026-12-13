@@ -8,9 +8,10 @@ import PlaythroughProgress from './PlaythroughProgress.jsx';
 import { playthroughKey } from './queries.js';
 
 // One playthrough in "Moje rozehrané příběhy" (wireframe Continue Playthrough):
-// story name, progress, last played and "Pokračovat". `playthrough` = an item of playthrough/list.
+// story name, the scene where the player stopped, progress, last played and "Pokračovat".
+// `playthrough` = an item of playthrough/list.
 export default function PlaythroughCard({ playthrough, highlighted = false }) {
-  const { id, storyName, updatedAt, progressPercent } = playthrough;
+  const { id, storyName, currentSceneName, updatedAt, progressPercent } = playthrough;
   const queryClient = useQueryClient();
   // "Pokračovat" always loads the saved progress (BUC HDS 3–4), not a copy kept from earlier.
   const resume = () => queryClient.removeQueries({ queryKey: playthroughKey(id), exact: true });
@@ -28,6 +29,9 @@ export default function PlaythroughCard({ playthrough, highlighted = false }) {
       </Box>
       <Box sx={{ minWidth: 0 }}>
         <Typography sx={{ fontWeight: 700, fontSize: '1.1rem' }} noWrap>{storyName ?? 'Příběh bez názvu'}</Typography>
+        {currentSceneName && (
+          <Typography variant="body2" color="text.secondary" noWrap>Skončili jste ve scéně: {currentSceneName}</Typography>
+        )}
         <PlaythroughProgress percent={progressPercent} sx={{ my: 0.75 }} />
         {updatedAt && (
           <Typography variant="body2" color="text.secondary">Naposledy hráno: {formatLastPlayed(updatedAt)}</Typography>

@@ -39,7 +39,7 @@ const auditLog = mockAuditLog.map(clone);
 const audit = ({ operation, entityType, entityId = null, storyId = null, detail = {} }) => {
   const actor = user();
   auditLog.push({
-    id: newId(), actorId: actor.id, actorName: null, actorProfiles: [...actor.profileList], operation, entityType,
+    id: newId(), actorId: actor.id, actorName: actor.name || actor.id, actorProfiles: [...actor.profileList], operation, entityType,
     entityId, storyId, result: 'success', errorCode: null, detail, requestId: `mock-${auditLog.length + 1}`, at: now(),
   });
 };
@@ -454,6 +454,7 @@ export async function playthroughList({ state = 'inProgress', pageIndex, pageSiz
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map((run) => ({
       id: run.id, storyId: run.storyId, storyName: run.storyName, state: run.state, currentSceneId: run.currentSceneId,
+      currentSceneName: scenes.get(run.currentSceneId)?.name ?? null,
       updatedAt: run.updatedAt, startedAt: run.startedAt, finishedAt: run.finishedAt,
       progressPercent: progress(run.storyId).percent,
     }));

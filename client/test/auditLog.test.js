@@ -177,8 +177,29 @@ test('Audit log lists audit/list records newest first with Czech labels', async 
   assert.match(first, /Authorities/);
   assert.match(second, /Vytvoření příběhu/);
   assert.match(second, /Úspěch/);
+  // Záznam bez jména (starší data) ukáže aspoň id uživatele.
   assert.match(second, new RegExp(JAN));
   assert.match(text(), /Záznamy 1–2 z 2/);
+});
+
+test('Audit log shows the user name instead of the id, the id stays in the detail', async () => {
+  const { api } = recordingApi(() => listing([record(1, { actorName: 'Jan Nováček' })]));
+  await mountApp('/audit', { api });
+  await settle(() => rows().length === 1);
+  const [row] = rows();
+  assert.match(row.textContent, /Jan Nováček/);
+  assert.doesNotMatch(row.textContent, new RegExp(JAN));
+  assert.equal(row.querySelector('[title="' + JAN + '"]').textContent, 'Jan Nováček');
+  const toggle = document.querySelector('button[aria-label="Zobrazit detail záznamu"]');
+  await act(async () => { toggle.click(); await wait(10); });
+  await settle(() => /req-1/.test(text()));
+  assert.match(text(), new RegExp(`Jan Nováček · ${JAN}`));
+});
+
+test('mock audit log fills actorName like the gateway (seed and own actions)', async () => {
+  const { itemList } = await mockApi.auditList({ pageSize: 100 });
+  assert.ok(itemList.length > 0);
+  assert.ok(itemList.every((item) => typeof item.actorName === 'string' && item.actorName.length > 0));
 });
 
 test('a row opens its detail with the record data and a link to the story', async () => {

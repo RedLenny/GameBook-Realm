@@ -143,15 +143,15 @@ export const mockScenes = [
 
 // Audit log records for audit/list in the mock (auditLogSchema, newest last; the mock lists them newest first).
 // Jan wrote and published „Ztracený důkaz“ (the first publish failed the structure check), Petr played it,
-// tried to edit Jan's scene and rated the story. actorName stays null as on the backend (services send only actorId).
+// tried to edit Jan's scene and rated the story. actorName is the name from the session (filled by the gateway).
 const SEED_STORY = '6720a1f0c2b5a1d3e4f50001';
-const auditRecord = (n, at, actorId, actorProfiles, operation, entityType, entityId, result, errorCode, detail) => ({
+const auditRecord = (n, at, actor, actorProfiles, operation, entityType, entityId, result, errorCode, detail) => ({
   id: `6720a1f0c2b5a1d3e4f5a${String(n).padStart(3, '0')}`,
-  actorId, actorName: null, actorProfiles, operation, entityType, entityId, storyId: SEED_STORY,
+  actorId: actor.id, actorName: actor.name, actorProfiles, operation, entityType, entityId, storyId: SEED_STORY,
   result, errorCode, detail, requestId: `seed-${n}`, at,
 });
-const JAN = '100000000000000000001';
-const PETR = '100000000000000000002';
+const JAN = { id: '100000000000000000001', name: 'Jan' };
+const PETR = { id: '100000000000000000002', name: 'Petr' };
 
 export const mockAuditLog = [
   auditRecord(1, '2026-11-13T18:00:00.000Z', JAN, ['Users'], 'story/create', 'story', SEED_STORY, 'success', null,

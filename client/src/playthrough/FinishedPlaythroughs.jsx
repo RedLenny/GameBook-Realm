@@ -8,10 +8,10 @@ import { paths } from '../uve/paths.js';
 import { formatLastPlayed } from './lastPlayed.js';
 import { playthroughListKey } from './queries.js';
 
-// One finished playthrough: story name, when it was finished, the ending (and rating) on the Play route
+// One finished playthrough: story name, the final scene reached (currentSceneName), when it was finished, the ending (and rating) on the Play route
 // and the story detail, from where the player can start the story again.
 export function FinishedPlaythroughCard({ playthrough }) {
-  const { id, storyId, storyName, finishedAt, updatedAt } = playthrough;
+  const { id, storyId, storyName, currentSceneName, finishedAt, updatedAt } = playthrough;
   const finished = finishedAt ?? updatedAt;
   return (
     <Paper variant="outlined" component="article" aria-label={storyName ?? 'Dohraný příběh'}
@@ -24,6 +24,9 @@ export function FinishedPlaythroughCard({ playthrough }) {
       </Box>
       <Box sx={{ minWidth: 0 }}>
         <Typography sx={{ fontWeight: 700, fontSize: '1.1rem' }} noWrap>{storyName ?? 'Příběh bez názvu'}</Typography>
+        {currentSceneName && (
+          <Typography variant="body2" color="text.secondary" noWrap>Konec: {currentSceneName}</Typography>
+        )}
         {finished && (
           <Typography variant="body2" color="text.secondary">Dohráno: {formatLastPlayed(finished)}</Typography>
         )}

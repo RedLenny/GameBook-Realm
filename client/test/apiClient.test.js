@@ -162,7 +162,9 @@ test('mock: search, play to the end, read the playthrough and rate', async () =>
 
   const read = await mockApi.playthroughGet(id);
   assert.deepEqual(read.currentScene, started.currentScene);
-  assert.equal((await mockApi.playthroughList()).pageInfo.total, 1);
+  const listed = await mockApi.playthroughList();
+  assert.equal(listed.pageInfo.total, 1);
+  assert.equal(listed.itemList[0].currentSceneName, started.currentScene.name);
 
   const early = await caught(mockApi.ratingCreate({ playthroughId: id, stars: 4 }));
   assert.equal(early.code, 'playthroughNotFinished');

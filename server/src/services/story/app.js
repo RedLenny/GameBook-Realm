@@ -114,7 +114,13 @@ export function createStoryApp({
       const rows = await stories.find(filter).project(fields).sort({ _id: 1 }).limit(publicationPageSize).toArray();
       res.json({ itemList: rows.map(fromDoc) });
     }));
-  internal.post('/story/summaries', guard, commandInput(z.object({ storyIds: z.array(objectIdInput).min(1).max(100) }), 'body'),
+  // story/summaries (interní, pro playthrough/list): souhrny publikovaných příběhů s počtem scén.
+  // Volitelné sceneIds vrátí i názvy těchto scén (sceneList), ale jen ze stejných publikovaných příběhů.
+  const summariesInput = z.object({
+    storyIds: z.array(objectIdInput).min(1).max(100),
+    sceneIds: z.array(objectIdInput).max(100).default([]),
+  });
+  internal.post('/story/summaries', guard, commandInput(summariesInput, 'body'),
     asyncHandler(async (req, res) => {
       const rows = await stories.aggregate([
         { $match: { _id: { $in: req.dtoIn.storyIds.map(toObjectId) } } },
@@ -123,9 +129,18 @@ export function createStoryApp({
       ]).toArray();
       // Distinguish a deleted ID from a draft without returning draft content.
       const existing = new Set(rows.map((row) => row._id.toHexString()));
+      const published = rows.filter((row) => row.state === 'published');
+      const sceneIds = [...new Set(req.dtoIn.sceneIds)];
+      const sceneRows = sceneIds.length && published.length
+        ? await db.collection('scenes').find(
+          { _id: { $in: sceneIds.map(toObjectId) }, storyId: { $in: published.map((row) => row._id) } },
+          { projection: { storyId: 1, name: 1 } },
+        ).toArray()
+        : [];
       res.json({
-        itemList: rows.filter((row) => row.state === 'published').map(fromDoc),
+        itemList: published.map(fromDoc),
         missingIds: req.dtoIn.storyIds.filter((id) => !existing.has(id)),
+        sceneList: sceneRows.map((row) => ({ id: row._id.toHexString(), storyId: row.storyId.toHexString(), name: row.name })),
       });
     }));
   return createServiceApp({

@@ -22,7 +22,7 @@ export function mountStoryCreate(router, { stories, audit, token }) {
     asyncHandler(async (req, res) => {
       const { name, description = '', genre } = req.dtoIn;
       const record = {
-        actorId: req.playerId,
+        actorId: req.playerId, actorName: req.playerName,
         // Profiles are resolved by the gateway (Users, possibly Authorities), see gateway/session.js.
         actorProfiles: req.playerProfiles,
         operation: OPERATION,

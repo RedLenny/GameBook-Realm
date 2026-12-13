@@ -22,7 +22,7 @@ export function mountSceneDelete(router, { stories, scenes, audit, token, writeS
       const { id, removeIncomingDecisions } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorProfiles: req.playerProfiles, operation: OPERATION,
+        actorId: playerId, actorName: req.playerName, actorProfiles: req.playerProfiles, operation: OPERATION,
         entityType: 'scene', entityId: id, storyId: null,
         detail: { incomingDecisionCount: 0, removedIncomingDecisionCount: 0 },
       };

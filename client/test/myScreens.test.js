@@ -158,7 +158,10 @@ test('My Stories shows a retryable error when story/list fails', async () => {
 
 test('My Playthroughs: the "Dohrané" tab lists finished playthroughs with the ending and story detail', async () => {
   const calls = [];
-  const finished = { id: 'run-9', storyId: 'st-1', storyName: 'Ztracený důkaz', state: 'finished', finishedAt: '2026-12-01T10:14:00Z' };
+  const finished = {
+    id: 'run-9', storyId: 'st-1', storyName: 'Ztracený důkaz', state: 'finished', currentSceneName: 'Pachatel dopaden',
+    finishedAt: '2026-12-01T10:14:00Z',
+  };
   const api = {
     ...mockApi,
     playthroughList: async (dtoIn) => {
@@ -174,6 +177,7 @@ test('My Playthroughs: the "Dohrané" tab lists finished playthroughs with the e
   assert.equal(document.querySelector('h1').textContent, 'Moje dohrané příběhy');
   assert.ok(calls.some((dtoIn) => dtoIn.state === 'finished'));
   assert.match(text(), /Dohráno: 1\. 12\. 2026/);
+  assert.match(text(), /Konec: Pachatel dopaden/);
   assert.ok(document.querySelector('a[href="/play/run-9"]'));
   assert.ok(document.querySelector('a[href="/stories/st-1"]'));
 });

@@ -145,7 +145,7 @@ test('the list shows progress and last played; "Pokračovat" resumes from the sa
       lists.push(dtoIn.state);
       return {
         itemList: [
-          { id: 'run-1', storyId: 'story-1', storyName: 'Ztracený důkaz', state: 'inProgress', updatedAt: now.toISOString(), progressPercent: 48 },
+          { id: 'run-1', storyId: 'story-1', storyName: 'Ztracený důkaz', state: 'inProgress', currentSceneName: 'Prohlídka kuchyně', updatedAt: now.toISOString(), progressPercent: 48 },
           { id: 'run-2', storyId: 'story-2', storyName: 'Tajemství panství', state: 'inProgress', updatedAt: '2025-01-12T09:14:00Z', progressPercent: 20 },
         ],
       };
@@ -161,6 +161,9 @@ test('the list shows progress and last played; "Pokračovat" resumes from the sa
   assert.deepEqual(lists, ['inProgress']);
   assert.match(text(), /Moje rozehrané příběhy/);
   assert.match(text(), /48 %/);
+  // currentSceneName z playthrough/list; hraní bez názvu scény (run-2) řádek vynechá.
+  assert.match(text(), /Skončili jste ve scéně: Prohlídka kuchyně/);
+  assert.equal(text().match(/Skončili jste ve scéně/g).length, 1);
   assert.match(text(), new RegExp(`Naposledy hráno: ${playthrough.formatLastPlayed(now.toISOString())}`));
   assert.match(text(), /Naposledy hráno: 12\. 1\. 2025/);
 

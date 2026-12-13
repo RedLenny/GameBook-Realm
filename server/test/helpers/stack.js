@@ -36,7 +36,7 @@ export function useStack(prefix, { seed = true } = {}) {
 
   stack.db = (service) => client.db(`${prefix}_${service}`);
   stack.auditLog = () => stack.db('audit').collection('auditLog');
-  stack.cookie = (sub) => 'gr_session=' + jwt.sign({ sub, name: sub }, sessionSecret, {
+  stack.cookie = (sub, claims = {}) => 'gr_session=' + jwt.sign({ sub, name: sub, ...claims }, sessionSecret, {
     algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
   });
   stack.serve = async (app) => {

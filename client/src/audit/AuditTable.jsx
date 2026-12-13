@@ -29,6 +29,7 @@ function RecordDetail({ record, onFilter }) {
         <Field label="ID záznamu"><Box component="span" sx={mono}>{record.id}</Box></Field>
         <Field label="Čas (UTC)"><Box component="span" sx={mono}>{record.at}</Box></Field>
         <Field label="Uživatel">
+          {record.actorName && <>{record.actorName} · </>}
           <Box component="span" sx={mono}>{record.actorId}</Box>
           {record.actorProfiles?.length > 0 && ` (${record.actorProfiles.join(', ')})`}
         </Field>
@@ -78,7 +79,10 @@ function AuditRow({ record, onFilter }) {
         <TableCell sx={{ whiteSpace: 'nowrap' }} title={record.at}>{formatAuditTime(record.at)}</TableCell>
         <TableCell>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
-            <Box component="span" sx={mono}>{record.actorName || record.actorId}</Box>
+            {/* Jméno ze session; starší záznamy bez jména ukážou aspoň id uživatele. */}
+            {record.actorName
+              ? <Box component="span" title={record.actorId}>{record.actorName}</Box>
+              : <Box component="span" sx={mono}>{record.actorId}</Box>}
             {record.actorProfiles?.includes('Authorities') && (
               <Chip size="small" color="secondary" variant="outlined" label="Authorities" />
             )}

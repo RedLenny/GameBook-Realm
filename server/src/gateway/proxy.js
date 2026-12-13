@@ -27,6 +27,7 @@ export function proxyToService(prefix, client) {
         requestId: req.requestId,
         playerId: req.authenticatedPlayerId,
         profiles: req.authenticatedProfiles,
+        playerName: req.authenticatedPlayerName,
         authorization: req.get('authorization'),
         signal: controller.signal,
       });

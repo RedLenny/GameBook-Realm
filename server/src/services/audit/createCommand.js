@@ -8,7 +8,7 @@ const text = z.string().trim().min(1).max(200);
 const schema = z.object({
   id: objectIdInput.optional(),
   actorId: text,
-  actorName: text.nullable().default(null),
+  actorName: text,
   actorProfiles: z.array(z.enum(['Users', 'Authorities'])).max(2).default([]),
   operation: text.regex(/^[a-zA-Z]+\/[a-zA-Z]+$/),
   entityType: text,

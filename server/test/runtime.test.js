@@ -154,7 +154,7 @@ test('running stack backfills the published catalogue and serves ratings, saved 
     assert.deepEqual(itemList.map((item) => [item.id, item.progressPercent]), [[game.id, 17]]);
     const audited = await fetch('http://127.0.0.1:' + ports[4] + '/internal/audit/create', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-service-token': token },
-      body: JSON.stringify({ actorId: playerId, operation: 'playthrough/start', entityType: 'playthrough', entityId: game.id, result: 'success' }),
+      body: JSON.stringify({ actorId: playerId, actorName: 'Petr', operation: 'playthrough/start', entityType: 'playthrough', entityId: game.id, result: 'success' }),
     });
     assert.equal(audited.status, 201);
     const record = await audited.json();

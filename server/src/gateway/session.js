@@ -8,7 +8,8 @@ import { AppError } from '../shared/errors.js';
  * Token verification and profile resolution (Authorities / Users).
  *
  * The gateway verifies the session cookie on every request and resolves the user's profiles.
- * Services receive the id and the profiles in the x-player-id and x-player-profiles headers
+ * Services receive the id, the profiles and the name in the x-player-id, x-player-profiles
+ * and x-player-name headers (the name is URI-encoded, HTTP headers allow only ASCII)
  * (only the gateway sets them, see proxyToService and gatewayPlayer).
  *
  *   GET  /api/auth/me      signed-in user: { id, name, email, picture, profileList, sessionExpiresAt }
@@ -62,7 +63,8 @@ function cookieOptions(config) {
 
 /**
  * Middleware for commands that need a signed-in user.
- * Sets req.user and, for the proxy, req.authenticatedPlayerId and req.authenticatedProfiles.
+ * Sets req.user and, for the proxy, req.authenticatedPlayerId, req.authenticatedProfiles
+ * and req.authenticatedPlayerName.
  * Clears an invalid or expired cookie so that the browser stops sending it.
  */
 export function createSessionMiddleware({ config = googleAuth, authorities = defaultAuthorities, required = true } = {}) {
@@ -79,6 +81,8 @@ export function createSessionMiddleware({ config = googleAuth, authorities = def
     req.user = sessionUser(claims, authorities);
     req.authenticatedPlayerId = req.user.id;
     req.authenticatedProfiles = req.user.profileList;
+    // Jméno ze session (Google profil); služby ho zapisují do audit logu jako actorName.
+    req.authenticatedPlayerName = req.user.name;
     next();
   }];
 }

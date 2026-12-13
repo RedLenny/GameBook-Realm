@@ -21,7 +21,7 @@ export function mountDecisionCreate(router, { stories, scenes, audit, token, wri
       const { sceneId, text, targetSceneId } = req.dtoIn;
       const { requestId } = req;
       const record = {
-        actorId: req.playerId,
+        actorId: req.playerId, actorName: req.playerName,
         actorProfiles: req.playerProfiles,
         operation: OPERATION,
         entityType: 'decision',

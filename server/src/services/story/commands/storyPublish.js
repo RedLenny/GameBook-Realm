@@ -68,7 +68,7 @@ export function mountStoryPublish(router, { stories, scenes, audit, indexStory, 
       const { storyId } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorProfiles: req.playerProfiles, operation: OPERATION,
+        actorId: playerId, actorName: req.playerName, actorProfiles: req.playerProfiles, operation: OPERATION,
         entityType: 'story', entityId: storyId, storyId, detail: {},
       };
       const alreadyPublished = () => new AppError(409, 'storyAlreadyPublished', 'Tento příběh již byl publikován.',

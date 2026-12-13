@@ -21,7 +21,7 @@ export function mountPlaythroughChooseDecision(router, { playthroughs, storyClie
       const { playthroughId, decisionId } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorProfiles: req.playerProfiles, operation: OPERATION,
+        actorId: playerId, actorName: req.playerName, actorProfiles: req.playerProfiles, operation: OPERATION,
         entityType: 'playthrough', entityId: playthroughId, storyId: null, detail: { decisionId },
       };
 

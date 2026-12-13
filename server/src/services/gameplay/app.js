@@ -41,14 +41,19 @@ export function createGameplayApp({
       const ids = [...new Set(items.map((item) => item.storyId))];
       let summaries = new Map();
       let visited = new Map();
+      let sceneNames = new Map();
       if (ids.length) {
+        const sceneIds = [...new Set(items.map((item) => item.currentSceneId).filter(Boolean))];
         const [result, counts] = await Promise.all([
           clients.story.request('/internal/story/summaries', {
-            method: 'POST', body: { storyIds: ids }, requestId: req.requestId,
+            method: 'POST', body: { storyIds: ids, sceneIds }, requestId: req.requestId,
           }),
           playthroughs.visitedCounts(req.playerId, ids),
         ]);
-        summaries = new Map(storySummaries.parse(result).itemList.map((story) => [story.id, story]));
+        const parsed = storySummaries.parse(result);
+        summaries = new Map(parsed.itemList.map((story) => [story.id, story]));
+        // Klíč storyId:sceneId, aby se název nepřiřadil scéně z jiného příběhu.
+        sceneNames = new Map(parsed.sceneList.map((scene) => [`${scene.storyId}:${scene.id}`, scene.name]));
         visited = counts;
       }
       const itemList = items.map((item) => {
@@ -56,7 +61,9 @@ export function createGameplayApp({
         const count = visited.get(item.storyId) || 0;
         return {
           id: item.id, storyId: item.storyId, storyName: story?.name ?? item.storyName ?? null,
-          state: item.state, currentSceneId: item.currentSceneId, updatedAt: item.updatedAt,
+          state: item.state, currentSceneId: item.currentSceneId,
+          currentSceneName: sceneNames.get(`${item.storyId}:${item.currentSceneId}`) ?? null,
+          updatedAt: item.updatedAt,
           startedAt: item.startedAt, finishedAt: item.finishedAt ?? null,
           progressPercent: story?.sceneCount ? Math.min(100, Math.round(100 * count / story.sceneCount)) : null,
         };

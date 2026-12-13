@@ -16,4 +16,6 @@ export const publicationPage = z.object({ itemList: z.array(publishedStory).max(
 export const storySummaries = z.object({
   itemList: z.array(publishedStory.extend({ sceneCount: z.number().int().nonnegative() })).max(100),
   missingIds: z.array(objectIdInput).max(100),
+  // Názvy scén podle sceneIds z požadavku (jen scény publikovaných příběhů).
+  sceneList: z.array(z.object({ id: objectIdInput, storyId: objectIdInput, name: z.string() })).max(100).default([]),
 });
