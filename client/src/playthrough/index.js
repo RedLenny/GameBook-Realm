@@ -8,3 +8,4 @@ export { default as InProgressPlaythroughs } from './InProgressPlaythroughs.jsx'
 export { formatLastPlayed } from './lastPlayed.js';
 export { default as PlaythroughCard } from './PlaythroughCard.jsx';
 export { default as PlaythroughProgress } from './PlaythroughProgress.jsx';
+export { default as FinishedPlaythroughs, FinishedPlaythroughCard } from './FinishedPlaythroughs.jsx';
