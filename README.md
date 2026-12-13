@@ -123,6 +123,12 @@ Import z `../components/index.js`:
 - `ConfirmDialog`: potvrzení akce (mazání, publikace). `details` jsou další řádky pod otázkou, `destructive` ukáže varovný trojúhelník a červené tlačítko. `onConfirm` může vrátit promise, dialog počká a chybu ukáže v sobě. Pro jednoduché ano/ne stačí `const confirm = useConfirm(); if (await confirm({ title, confirmLabel, destructive: true })) …`.
 - `useMessages()`: krátké zprávy po akci, `messages.success('Scéna byla uložena.')`, `messages.error(error)`.
 
+### Obrazovky (`client/src/routes/`)
+
+- Katalog (`/stories`, `StoryLibrary.jsx`): hledání publikovaných příběhů podle názvu (`storySearch`), výraz a stránka jsou v URL (`?q=…&page=…`), karty vedou na detail příběhu.
+- Editor (`/editor/:storyId`, `StoryEditor.jsx`): načte příběh se scénami (`storyGet`, stejný klíč `storyKey` jako detail), pustí dál jen autora, vlevo seznam scén, vpravo vybraná scéna (`?scene=<id>`) a její rozhodnutí. Místa pro komponenty Add/Edit/Delete Scene, Add Decision a Publish Story jsou v kódu označená komentářem, zobrazit je jen když `editable` (autor a koncept). Po změně stačí `queryClient.invalidateQueries({ queryKey: storyKey(storyId) })`.
+- Hraní (`/play/:playthroughId`, `Play.jsx`): aktuální scéna (`SceneCard`), postup a výběr rozhodnutí (`playthroughChooseDecision`), chyby podle `CONTINUE_ERRORS` / `CHOOSE_ERRORS`. Na konci příběhu je místo pro Rate Story (komponenta `Ending`).
+
 ### Hraní příběhu (`client/src/playthrough/`)
 
 - `SceneCard`: scéna s typem, textem a rozhodnutími jako tlačítky, `<SceneCard scene={currentScene} onChoose={(decision) => …} choosingId={…} />`.

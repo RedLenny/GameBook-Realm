@@ -70,7 +70,6 @@ const screens = [
   [() => paths.storyLibrary, 'Katalog příběhů'],
   [() => paths.myStories, 'Moje příběhy'],
   [() => paths.myPlaythroughs, 'Moje hraní'],
-  [() => paths.storyEditor('abc'), 'Editor příběhu'],
   [() => paths.play('abc'), 'Hraní příběhu'],
   [() => paths.auditLog, 'Audit log', boss],
 ];
@@ -96,9 +95,13 @@ test('the root path redirects to the story library', async () => {
   assert.match(html, /<h1[^>]*>Katalog příběhů<\/h1>/);
 });
 
-test('route parameters reach the screen', async () => {
-  const { html } = await render(paths.play('6720a1f0c2b5a1d3e4f5aaaa'));
-  assert.match(html, /playthroughId: 6720a1f0c2b5a1d3e4f5aaaa/);
+test('the story editor and play load their data inside the layout (the screens are tested in routes.test.js)', async () => {
+  const editor = (await render(paths.storyEditor('6720a1f0c2b5a1d3e4f50001'))).html;
+  assert.match(editor, /Načítám příběh…/);
+  assert.match(editor, /aria-label="Hlavní navigace"/);
+  const play = (await render(paths.play('6720a1f0c2b5a1d3e4f5aaaa'))).html;
+  assert.match(play, /Načítám hraní…/);
+  assert.match(play, /aria-label="Hlavní navigace"/);
 });
 
 test('Audit log is in the navigation only for Authorities', async () => {
