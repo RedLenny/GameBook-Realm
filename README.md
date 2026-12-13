@@ -85,6 +85,8 @@ npm run dev        # gateway + 4 služby + klient
 
 Přihlášení bez Google OAuth: `npm run dev:session -- jan` (autor seedu) nebo `npm run dev:session -- petr` (hráč) vypíše cookie `gr_session` podepsanou `SESSION_SECRET`. Skript ukáže příklad pro `curl` i příkaz pro konzoli prohlížeče. Google přihlášení (`/api/auth/google`) potřebuje navíc `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` a `GOOGLE_REDIRECT_URI`.
 
+Ruční testování API přes Postman: kolekce a návod jsou v [`postman/`](postman/README.md).
+
 ## Mock nebo backend
 
 Klient může běžet nad mock daty, aby šel vyvíjet bez backendu. Implementace jsou v `client/src/api/` (`httpApi.js` a `mockApi.js`). Nový endpoint patří do obou a má vracet stejné chybové hlášky.
