@@ -7,6 +7,7 @@ import { validateDtoIn } from '../../shared/validation.js';
 import { DuplicateKeyError, serviceDatabase } from '../../shared/db.js';
 import { serviceToken } from '../../config.js';
 import { mountAuditCreate } from './createCommand.js';
+import { mountAuditList } from './listCommand.js';
 import { createAuditLogDao } from './dao/auditLogDao.js';
 
 const eventSchema = z.object({
@@ -48,5 +49,9 @@ export function createAuditApp({ db = serviceDatabase('audit'), token = serviceT
     res.json(await events.list({ limit: req.dtoIn.query.limit }));
   }));
 
-  return createServiceApp({ name: 'audit', ...options, token, internalRouter: router });
+  // Veřejné příkazy (volá je frontend přes gateway).
+  const publicRouter = Router();
+  mountAuditList(publicRouter, db, token);
+
+  return createServiceApp({ name: 'audit', prefix: '/api/audit', ...options, token, router: publicRouter, internalRouter: router });
 }

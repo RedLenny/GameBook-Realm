@@ -9,7 +9,7 @@ import { createServiceClients } from './shared/serviceClients.js';
 import { readiness } from './shared/readiness.js';
 import { proxyToService } from './gateway/proxy.js';
 import { createAuthRouter } from './gateway/googleAuth.js';
-import { createSessionMiddleware, createSessionRouter } from './gateway/session.js';
+import { createSessionMiddleware, createSessionRouter, requireProfile } from './gateway/session.js';
 
 export function createApp({
   itemsStore = createItemsStore(),
@@ -46,6 +46,9 @@ export function createApp({
   app.use('/api/stories', proxyToService('/api/stories', clients.story));
   app.use('/api/playthroughs', proxyToService('/api/playthroughs', clients.gameplay));
   app.use('/api/discovery', proxyToService('/api/discovery', clients.discovery));
+  // Audit Service: veřejný je jen audit/list a jen pro Authorities, zbytek /api/audit zůstává 404.
+  app.get('/api/audit/audit/list', requireSession, requireProfile('Authorities'),
+    proxyToService('/api/audit', clients.audit));
 
   return finishHttpApp(app);
 }

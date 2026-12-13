@@ -11,8 +11,9 @@ function toRecord({ _id, storyId, at, ...attributes }) {
 export function createAuditRecordDao(db) {
   const records = db.collection('auditLog');
   return {
+    // Indexy podle Persistence Layer (auditLogSchema): historie příběhu, filtr podle uživatele, nejnovější záznamy.
     ensureIndexes: () => records.createIndexes([
-      { key: { storyId: 1, at: -1 } }, { key: { actorId: 1, at: -1 } },
+      { key: { storyId: 1, at: -1 } }, { key: { actorId: 1, at: -1 } }, { key: { at: -1 } },
     ]),
     async create({ id, at, storyId, ...attributes }, requestId) {
       const doc = {
@@ -33,6 +34,21 @@ export function createAuditRecordDao(db) {
         }
         return { created: false, record: toRecord(existing) };
       }
+    },
+    // Stránkovaný seznam od nejnovějších záznamů (audit/list). Filtr: actorId, storyId, entityType, result.
+    // Při stejném čase rozhoduje _id (ObjectId roste s časem vytvoření), aby bylo stránkování stabilní.
+    async list({ actorId, storyId, entityType, result } = {}, { pageIndex = 0, pageSize = 20 } = {}) {
+      const filter = {
+        ...(actorId && { actorId }),
+        ...(storyId && { storyId: toObjectId(storyId) }),
+        ...(entityType && { entityType }),
+        ...(result && { result }),
+      };
+      const [docs, total] = await Promise.all([
+        records.find(filter).sort({ at: -1, _id: -1 }).skip(pageIndex * pageSize).limit(pageSize).toArray(),
+        records.countDocuments(filter),
+      ]);
+      return { items: docs.map(toRecord), total };
     },
   };
 }
