@@ -140,3 +140,35 @@ export const mockScenes = [
     "decisions": []
   }
 ];
+
+// Audit log records for audit/list in the mock (auditLogSchema, newest last; the mock lists them newest first).
+// Jan wrote and published „Ztracený důkaz“ (the first publish failed the structure check), Petr played it,
+// tried to edit Jan's scene and rated the story. actorName stays null as on the backend (services send only actorId).
+const SEED_STORY = '6720a1f0c2b5a1d3e4f50001';
+const auditRecord = (n, at, actorId, actorProfiles, operation, entityType, entityId, result, errorCode, detail) => ({
+  id: `6720a1f0c2b5a1d3e4f5a${String(n).padStart(3, '0')}`,
+  actorId, actorName: null, actorProfiles, operation, entityType, entityId, storyId: SEED_STORY,
+  result, errorCode, detail, requestId: `seed-${n}`, at,
+});
+const JAN = '100000000000000000001';
+const PETR = '100000000000000000002';
+
+export const mockAuditLog = [
+  auditRecord(1, '2026-11-13T18:00:00.000Z', JAN, ['Users'], 'story/create', 'story', SEED_STORY, 'success', null,
+    { name: 'Ztracený důkaz', genre: 'Detektivka' }),
+  auditRecord(2, '2026-11-13T18:05:00.000Z', JAN, ['Users'], 'scene/create', 'scene', '6720a1f0c2b5a1d3e4f51001', 'success', null,
+    { name: 'Příchod do kavárny', type: 'initial' }),
+  auditRecord(3, '2026-11-13T18:20:00.000Z', JAN, ['Users'], 'decision/create', 'decision', '6720a1f0c2b5a1d3e4f5d001', 'success', null,
+    { sceneId: '6720a1f0c2b5a1d3e4f51001', targetSceneId: '6720a1f0c2b5a1d3e4f51002' }),
+  auditRecord(4, '2026-11-13T18:35:00.000Z', JAN, ['Users'], 'story/publish', 'story', SEED_STORY, 'error', 'publishCheckFailed',
+    { errorCount: 1 }),
+  auditRecord(5, '2026-11-13T18:40:00.000Z', JAN, ['Users'], 'story/publish', 'story', SEED_STORY, 'success', null, {}),
+  auditRecord(6, '2026-11-14T09:12:00.000Z', PETR, ['Users', 'Authorities'], 'playthrough/start', 'playthrough',
+    '6720a1f0c2b5a1d3e4f5b001', 'success', null, { restart: false }),
+  auditRecord(7, '2026-11-14T09:15:00.000Z', PETR, ['Users', 'Authorities'], 'scene/update', 'scene', '6720a1f0c2b5a1d3e4f51002',
+    'denied', 'userNotAuthorized', {}),
+  auditRecord(8, '2026-11-14T09:25:00.000Z', PETR, ['Users', 'Authorities'], 'playthrough/finish', 'playthrough',
+    '6720a1f0c2b5a1d3e4f5b001', 'success', null, { finalSceneId: '6720a1f0c2b5a1d3e4f51005', decisionCount: 3 }),
+  auditRecord(9, '2026-11-14T09:26:00.000Z', PETR, ['Users', 'Authorities'], 'rating/create', 'rating', '6720a1f0c2b5a1d3e4f5c001',
+    'success', null, { stars: 5 }),
+];

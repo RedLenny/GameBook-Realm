@@ -1,4 +1,4 @@
-import { mockItems, mockScenes, mockStories, mockUser } from '../mocks/data.js';
+import { mockAuditLog, mockItems, mockScenes, mockStories, mockUser } from '../mocks/data.js';
 import { ApiError } from './apiClient.js';
 
 // In-memory backend for `npm run dev:client:mock`. Same exports, dtoOut shapes, error codes and
@@ -32,6 +32,17 @@ const stories = new Map(mockStories.map((story) => [story.id, clone(story)]));
 const scenes = new Map(mockScenes.map((scene) => [scene.id, clone(scene)]));
 const playthroughs = new Map();
 const ratings = [];
+const auditLog = mockAuditLog.map(clone);
+
+// Successful changes are written to the mock audit log like on the backend (audit/create), so the
+// Audit log screen shows the user's own actions too. Denied attempts are only in the seed data.
+const audit = ({ operation, entityType, entityId = null, storyId = null, detail = {} }) => {
+  const actor = user();
+  auditLog.push({
+    id: newId(), actorId: actor.id, actorName: null, actorProfiles: [...actor.profileList], operation, entityType,
+    entityId, storyId, result: 'success', errorCode: null, detail, requestId: `mock-${auditLog.length + 1}`, at: now(),
+  });
+};
 
 const user = () => {
   if (!signedIn) fail(401, 'NOT_AUTHENTICATED', 'Nejste přihlášen.');
@@ -174,6 +185,8 @@ export async function storyCreate({ name, description, genre } = {}) {
     state: 'draft', authorId: author.id, createdAt: now(), updatedAt: now(), publishedAt: null,
   };
   stories.set(story.id, story);
+  audit({ operation: 'story/create', entityType: 'story', entityId: story.id, storyId: story.id,
+    detail: { name: story.name, genre: story.genre } });
   return { story: clone(story), uuAppErrorMap: {} };
 }
 
@@ -208,6 +221,7 @@ export async function storyPublish(storyId) {
       { storyId, errorCount: issueList.length, issueList });
   }
   Object.assign(story, { state: 'published', publishedAt: now(), updatedAt: now() });
+  audit({ operation: 'story/publish', entityType: 'story', entityId: storyId, storyId });
   return { story: clone(story), uuAppErrorMap: {} };
 }
 
@@ -223,6 +237,7 @@ export async function sceneCreate({ storyId, name, content, type } = {}) {
   });
   const scene = { id: newId(), storyId, name: name.trim(), content, type, decisions: [], createdAt: now(), updatedAt: now() };
   scenes.set(scene.id, scene);
+  audit({ operation: 'scene/create', entityType: 'scene', entityId: scene.id, storyId, detail: { name: scene.name, type } });
   return { scene: clone(scene), uuAppErrorMap: {} };
 }
 
@@ -250,6 +265,7 @@ export async function sceneUpdate({ id, name, content, type } = {}) {
       { id, decisionCount: scene.decisions.length });
   }
   Object.assign(scene, { name: name.trim(), content, type, updatedAt: now() });
+  audit({ operation: 'scene/update', entityType: 'scene', entityId: id, storyId: scene.storyId, detail: { type } });
   return { scene: clone(scene), uuAppErrorMap: {} };
 }
 
@@ -277,6 +293,8 @@ export async function sceneDelete({ id, removeIncomingDecisions = false } = {}) 
   }
   scenes.delete(id);
   const removedIncomingDecisionCount = incomingDecisionList.length;
+  audit({ operation: 'scene/delete', entityType: 'scene', entityId: id, storyId,
+    detail: { incomingDecisionCount: removedIncomingDecisionCount, removedIncomingDecisionCount } });
   return {
     deletedSceneId: id, storyId, removedIncomingDecisionCount,
     uuAppErrorMap: removedIncomingDecisionCount ? { incomingDecisionsRemoved: { storyId, removedIncomingDecisionCount } } : {},
@@ -303,8 +321,11 @@ export async function decisionCreate({ sceneId, text: decisionText, targetSceneI
   if (scene.decisions.length >= 20) {
     fail(409, 'decisionLimitExceeded', 'Scéna již obsahuje maximální počet rozhodnutí.', { sceneId, maxDecisionsPerScene: 20 });
   }
-  scene.decisions.push({ id: newId(), text: decisionText.trim(), targetSceneId });
+  const decision = { id: newId(), text: decisionText.trim(), targetSceneId };
+  scene.decisions.push(decision);
   scene.updatedAt = now();
+  audit({ operation: 'decision/create', entityType: 'decision', entityId: decision.id, storyId: scene.storyId,
+    detail: { sceneId, targetSceneId } });
   return { scene: clone(scene), uuAppErrorMap: {} };
 }
 
@@ -344,6 +365,7 @@ export async function ratingCreate({ playthroughId, stars } = {}) {
   }
   const rating = { id: newId(), storyId: run.storyId, playerId: user().id, stars, createdAt: now() };
   ratings.push(rating);
+  audit({ operation: 'rating/create', entityType: 'rating', entityId: rating.id, storyId: run.storyId, detail: { stars } });
   const { id, storyId, createdAt } = rating;
   return { rating: { id, storyId, stars, createdAt }, ...ratingStats(storyId), uuAppErrorMap: {} };
 }
@@ -375,6 +397,7 @@ export async function playthroughStart({ storyId, restart = false } = {}) {
     history: [], visitedSceneIds: [initial.id], startedAt: now(), updatedAt: now(), finishedAt: null,
   };
   playthroughs.set(run.id, run);
+  audit({ operation: 'playthrough/start', entityType: 'playthrough', entityId: run.id, storyId, detail: { restart } });
   const { id, storyName, state, currentSceneId, startedAt } = run;
   return {
     playthrough: { id, storyId, storyName, state, currentSceneId, startedAt },
@@ -396,7 +419,11 @@ export async function playthroughChooseDecision({ playthroughId, decisionId } = 
   run.history.push({ sceneId: run.currentSceneId, decisionId, at: now() });
   Object.assign(run, { currentSceneId: target.id, updatedAt: now() });
   if (!run.visitedSceneIds.includes(target.id)) run.visitedSceneIds.push(target.id);
-  if (target.type === 'final') Object.assign(run, { state: 'finished', finishedAt: now() });
+  if (target.type === 'final') {
+    Object.assign(run, { state: 'finished', finishedAt: now() });
+    audit({ operation: 'playthrough/finish', entityType: 'playthrough', entityId: run.id, storyId: run.storyId,
+      detail: { finalSceneId: target.id, decisionCount: run.history.length } });
+  }
   return { playthrough: playthroughDto(run), currentScene: playable(target), progress: progress(run.storyId), uuAppErrorMap: {} };
 }
 
@@ -431,4 +458,32 @@ export async function playthroughList({ state = 'inProgress', pageIndex, pageSiz
       progressPercent: progress(run.storyId).percent,
     }));
   return page(own, { pageIndex, pageSize });
+}
+
+// --- Audit Service ---
+const AUDIT_ENTITY_TYPES = ['story', 'scene', 'decision', 'playthrough', 'rating'];
+const AUDIT_RESULTS = ['success', 'denied', 'error'];
+const pageNumber = (value, min, max) => value === undefined || (Number.isInteger(value) && value >= min && value <= max);
+
+export async function auditList({ actorId, storyId, entityType, result, pageIndex = 0, pageSize = 20 } = {}) {
+  await delay();
+  // The gateway answers 403 before the dtoIn is checked (requireProfile).
+  if (!user().profileList.includes('Authorities')) {
+    fail(403, 'userNotAuthorized', 'Pro tuto akci nemáte oprávnění.', { requiredProfile: 'Authorities' });
+  }
+  const fields = [];
+  if (actorId !== undefined && !text(actorId, 200)) fields.push('actorId');
+  if (storyId !== undefined && !OBJECT_ID.test(String(storyId))) fields.push('storyId');
+  if (entityType !== undefined && !AUDIT_ENTITY_TYPES.includes(entityType)) fields.push('entityType');
+  if (result !== undefined && !AUDIT_RESULTS.includes(result)) fields.push('result');
+  if (!pageNumber(pageIndex, 0, Number.MAX_SAFE_INTEGER)) fields.push('pageIndex');
+  if (!pageNumber(pageSize, 1, 100)) fields.push('pageSize');
+  if (fields.length) invalid({ fields });
+  const found = auditLog
+    .filter((record) => (!actorId || record.actorId === actorId.trim())
+      && (!storyId || record.storyId === storyId.toLowerCase())
+      && (!entityType || record.entityType === entityType)
+      && (!result || record.result === result))
+    .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+  return page(clone(found), { pageIndex, pageSize });
 }

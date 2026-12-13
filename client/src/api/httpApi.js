@@ -64,3 +64,8 @@ export const playthroughChooseDecision = ({ playthroughId, decisionId }, options
 export const playthroughGet = (id, options) => get('/playthroughs/get', { id }, options);
 export const playthroughList = ({ state, pageIndex, pageSize } = {}, options) =>
   get('/playthroughs/list', { state, pageIndex, pageSize }, options);
+
+// --- Audit Service (/api/audit), Authorities only ---
+// Newest first. Filter (all optional): actorId, storyId, entityType, result. pageSize default 20, max 100.
+export const auditList = ({ actorId, storyId, entityType, result, pageIndex, pageSize } = {}, options) =>
+  get('/audit/audit/list', { actorId, storyId, entityType, result, pageIndex, pageSize }, options);
