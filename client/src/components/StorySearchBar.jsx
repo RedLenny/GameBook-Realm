@@ -16,14 +16,14 @@ export default function StorySearchBar({
 }) {
   const [text, setText] = useState(value);
   const reported = useRef(value.trim());
+  const timer = useRef(null);
   const onSearchRef = useRef(onSearch);
   onSearchRef.current = onSearch;
 
-  // The screen changed the query (back button, a link): follow it without reporting it again.
-  useEffect(() => {
-    reported.current = value.trim();
-    setText(value);
-  }, [value]);
+  const cancelPause = () => {
+    clearTimeout(timer.current);
+    timer.current = null;
+  };
 
   const report = (raw) => {
     const query = raw.trim();
@@ -32,21 +32,40 @@ export default function StorySearchBar({
     onSearchRef.current?.(query);
   };
 
+  // The screen changed the query (back button, a link): follow it without reporting it again.
   useEffect(() => {
-    const timer = setTimeout(() => report(text), delay);
-    return () => clearTimeout(timer);
-  }, [text, delay]);
+    cancelPause();
+    reported.current = value.trim();
+    setText(value);
+  }, [value]);
+
+  useEffect(() => cancelPause, []);
+
+  // The pause is started by typing and cancelled by Enter, clear and a change from the screen, so an old text is never reported late.
+  const change = (event) => {
+    const next = event.target.value;
+    setText(next);
+    cancelPause();
+    timer.current = setTimeout(() => report(next), delay);
+  };
+
+  const submit = (event) => {
+    event.preventDefault();
+    cancelPause();
+    report(text);
+  };
 
   const clear = () => {
+    cancelPause();
     setText('');
     report('');
   };
 
   return (
-    <Box component="form" role="search" onSubmit={(event) => { event.preventDefault(); report(text); }}>
+    <Box component="form" role="search" onSubmit={submit}>
       <TextField
         type="search" fullWidth label={label} value={text} disabled={disabled} autoFocus={autoFocus}
-        onChange={(event) => setText(event.target.value)}
+        onChange={change}
         slotProps={{
           htmlInput: { maxLength: maxSearchLength },
           input: {

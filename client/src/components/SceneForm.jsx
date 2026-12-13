@@ -127,7 +127,7 @@ export default function SceneForm({ scene, readOnly = false, onSaved, onCancel }
         {readOnly && <Alert severity="info">Scény publikovaného příběhu nelze upravovat.</Alert>}
         {serverError && <ErrorMessage error={serverError} />}
         {!readOnly && (
-          <Stack direction="row" spacing={1} justifyContent="flex-end">
+          <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
             {onCancel && <Button variant="outlined" color="inherit" onClick={onCancel} disabled={busy}>Zrušit</Button>}
             <Button
               type="submit" variant="contained" disabled={busy || !changed}

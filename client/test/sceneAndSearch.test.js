@@ -202,15 +202,16 @@ test('scene form without a scene creates a new one in the given story', async ()
 
 test('search bar reports the trimmed query after a pause, on Enter and when cleared, never twice in a row', async () => {
   const queries = [];
-  await mount(h(components.StorySearchBar, { onSearch: (query) => queries.push(query), delay: 30 }));
+  await mount(h(components.StorySearchBar, { onSearch: (query) => queries.push(query), delay: 200 }));
 
   await type('Hledat příběh podle názvu', ' kavárn ');
   assert.deepEqual(queries, []);
-  await act(async () => wait(60));
+  await settle(() => queries.length === 1);
   assert.deepEqual(queries, ['kavárn']);
 
+  // The same text again is not reported; wait for a whole pause to be sure.
   await type('Hledat příběh podle názvu', 'kavárn');
-  await act(async () => wait(60));
+  await act(async () => wait(300));
   assert.deepEqual(queries, ['kavárn']);
 
   const form = document.querySelector('form[role="search"]');
@@ -219,6 +220,8 @@ test('search bar reports the trimmed query after a pause, on Enter and when clea
   assert.deepEqual(queries, ['kavárn', 'důkaz']);
 
   await click('Vymazat hledání');
+  assert.deepEqual(queries, ['kavárn', 'důkaz', '']);
+  await act(async () => wait(300));
   assert.deepEqual(queries, ['kavárn', 'důkaz', '']);
   assert.equal(inputByLabel('Hledat příběh podle názvu').value, '');
   assert.equal(inputByLabel('Hledat příběh podle názvu').maxLength, 120);
@@ -271,4 +274,16 @@ test('story list in the mine variant shows the state and a link to the editor, a
 
   await mount(withRouter(h(components.StoryList, { storyList: [], emptyText: 'Nic tu není.' })));
   assert.match(text(), /Nic tu není\./);
+});
+
+test('search bar: clearing right after Enter is not followed by the old text from a pending pause', async () => {
+  const queries = [];
+  await mount(h(components.StorySearchBar, { onSearch: (query) => queries.push(query), delay: 12 }));
+  await type('Hledat příběh podle názvu', 'důkaz');
+  const form = document.querySelector('form[role="search"]');
+  await act(async () => { form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })); await wait(1); });
+  await click('Vymazat hledání');
+  await act(async () => wait(60));
+  assert.deepEqual(queries, ['důkaz', '']);
+  assert.equal(inputByLabel('Hledat příběh podle názvu').value, '');
 });
