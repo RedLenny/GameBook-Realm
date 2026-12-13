@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { Alert, AlertTitle, Box, Button, LinearProgress, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import Loading from '../components/Loading.jsx';
 import PageHeader from '../components/PageHeader.jsx';
+import { ExitIcon } from '../components/icons.jsx';
 import { isApiError } from '../api/apiClient.js';
 import PlaythroughError from '../playthrough/PlaythroughError.jsx';
 import SceneCard from '../playthrough/SceneCard.jsx';
@@ -16,17 +18,25 @@ import { paths } from '../uve/paths.js';
 // The dtoOut of playthrough/start or chooseDecision is already cached under playthroughKey (Start Playthrough),
 // so the first scene shows at once; playthrough/get only refreshes it (or loads it after a reload / from My playthroughs).
 // Choosing a decision saves it (chooseDecision) and shows the next scene; in a final scene the story ends.
+// Continue Playthrough (BUC): opened from My playthroughs it says "Pokračujete od naposledy uloženého postupu.",
+// "Uložit a odejít" goes back to the list (every decision is already saved) and a decision that was not saved
+// (A6) can be sent again while the last saved scene stays.
 export default function Play() {
   const { playthroughId } = useParams();
   const { api } = useApi();
   const queryClient = useQueryClient();
   const key = playthroughKey(playthroughId);
+  // Resumed = not handed over by the start or a previous decision, so loaded from the saved progress.
+  const [resumed, setResumed] = useState(() => !queryClient.getQueryData(key));
+  const [changed, setChanged] = useState(false);
   const playthrough = useQuery({ queryKey: key, queryFn: ({ signal }) => api.playthroughGet(playthroughId, { signal }) });
   useBreadcrumbSlot('story', playthrough.data?.playthrough.storyName);
 
   const choose = useMutation({
     mutationFn: (decision) => api.playthroughChooseDecision({ playthroughId, decisionId: decision.id }),
+    onMutate: () => setChanged(false),
     onSuccess: (data) => {
+      setResumed(false);
       queryClient.setQueryData(key, data);
       queryClient.invalidateQueries({ queryKey: playthroughListKey });
       globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -34,6 +44,7 @@ export default function Play() {
     onError: (error) => {
       // The playthrough changed elsewhere (another tab): load its current state.
       if (isApiError(error) && ['playthroughChanged', 'decisionNotFound', 'playthroughNotInProgress'].includes(error.code)) {
+        setChanged(error.code === 'playthroughChanged');
         playthrough.refetch();
       }
     },
@@ -64,18 +75,32 @@ export default function Play() {
 
   const { playthrough: run, currentScene, progress } = playthrough.data;
   const finished = run.state === 'finished' || currentScene.type === 'final';
+  // A playthrough changed elsewhere is loaded again above, so its error is not shown.
+  const reloaded = isApiError(choose.error) && ['playthroughChanged', 'decisionNotFound', 'playthroughNotInProgress'].includes(choose.error.code);
+  const chooseError = reloaded ? null : choose.error;
 
   return (
     <>
-      <PageHeader title={run.storyName ?? 'Hraní příběhu'} meta={finished ? 'Dokončeno' : 'Rozehráno'} />
+      <PageHeader
+        title={run.storyName ?? 'Hraní příběhu'}
+        meta={finished ? 'Dokončeno' : 'Rozehráno'}
+        actions={!finished && (
+          <Button variant="outlined" color="inherit" startIcon={<ExitIcon />} component={Link} to={paths.myPlaythroughs}
+            disabled={choose.isPending}>
+            Uložit a odejít
+          </Button>
+        )}
+      />
       {progress && <Progress progress={progress} />}
+      {resumed && !finished && <Alert severity="info" sx={{ mb: 2 }}>Pokračujete od naposledy uloženého postupu.</Alert>}
+      {changed && <Alert severity="info" sx={{ mb: 2 }}>{CHOOSE_ERRORS.playthroughChanged.text}</Alert>}
       <SceneCard
         scene={currentScene}
         onChoose={(decision) => choose.mutate(decision)}
         choosingId={choose.isPending ? choose.variables?.id : null}
         disabled={finished}
       >
-        {choose.error && <PlaythroughError error={choose.error} messages={CHOOSE_ERRORS} />}
+        {chooseError && <PlaythroughError error={chooseError} messages={CHOOSE_ERRORS} onRetry={() => choose.mutate(choose.variables)} />}
         {finished && <Ending storyId={run.storyId} />}
       </SceneCard>
     </>

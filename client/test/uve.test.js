@@ -69,8 +69,7 @@ async function render(path, user = petr) {
 const screens = [
   [() => paths.storyLibrary, 'Katalog příběhů'],
   [() => paths.myStories, 'Moje příběhy'],
-  [() => paths.myPlaythroughs, 'Moje hraní'],
-  [() => paths.play('abc'), 'Hraní příběhu'],
+  [() => paths.myPlaythroughs, 'Moje rozehrané příběhy'],
   [() => paths.auditLog, 'Audit log', boss],
 ];
 

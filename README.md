@@ -137,6 +137,8 @@ Import z `../components/index.js`:
 - `useStartPlaythrough(storyId)`: zahájení hraní (BUC Start Playthrough), vrací úvodní scénu, výběr rozhodnutí a stav „příběh už je rozehraný“ pro `InProgressDialog`.
 - `PlaythroughError` + `START_ERRORS` / `CONTINUE_ERRORS` / `CHOOSE_ERRORS`: chybové hlášky z BUC (A1–A6) podle kódu z backendu.
 - Výsledek `playthrough/start` a `chooseDecision` se ukládá pod `playthroughKey(id)`, takže obrazovka hraní (`/play/:id`) ho nemusí znovu načítat.
+- Obrazovka hraní je `routes/Play.jsx`: pro Continue Playthrough má „Uložit a odejít“, hlášku „Pokračujete od naposledy uloženého postupu.“ a opakování neuloženého rozhodnutí (A6).
+- `InProgressPlaythroughs` a `PlaythroughCard`: seznam „Moje rozehrané příběhy“ s postupem, „Naposledy hráno“ a „Pokračovat“. Používá ho `routes/MyPlaythroughs.jsx`.
 
 ### Přihlášení a session (`routes/Login.jsx`, `uve/SessionHandler.jsx`, `uve/session.js`)
 
