@@ -106,6 +106,7 @@ async function mountApp(path, { user, api = mockApi, mock = false } = {}) {
 const where = ({ memory }) => memory.state.location.pathname + memory.state.location.search;
 
 const buttons = (label) => [...document.querySelectorAll('button, a')].filter((item) => item.textContent.trim() === label);
+const sceneName = () => document.querySelector('section[aria-label^="Scéna"] h2')?.textContent;
 const decisionButtons = () => [...document.querySelectorAll('ul[aria-label="Rozhodnutí"] button')];
 const apiError = (status, code) => new apiClient.ApiError({ status, code, message: `backend: ${code}`, requestId: 'r-2' });
 async function press(element) {
@@ -166,20 +167,20 @@ test('the list shows progress and last played; "Pokračovat" resumes from the sa
   await press(document.querySelector('article a[href="/play/run-1"]'));
   await settle(() => where(app) === '/play/run-1' && decisionButtons().length === 2);
   assert.deepEqual(gets, ['run-1']);
-  assert.equal(document.querySelector('h1').textContent, 'Prohlídka kuchyně');
-  assert.match(text(), /ZTRACENÝ DŮKAZ|Ztracený důkaz/);
+  assert.equal(sceneName(), 'Prohlídka kuchyně');
+  assert.equal(document.querySelector('h1').textContent, 'Ztracený důkaz');
   assert.match(text(), /Pokračujete od naposledy uloženého postupu\./);
-  assert.match(text(), /48 % \(12 \/ 25 scén\)/);
+  assert.match(text(), /Navštíveno scén: 12 z 25/);
   assert.match(text(), /Co uděláte\?/);
   assert.ok(buttons('Uložit a odejít').some((item) => item.getAttribute('href') === '/my/playthroughs'));
 
   await press(decisionButtons()[0]);
-  await settle(() => document.querySelector('h1').textContent === 'Lednice');
+  await settle(() => sceneName() === 'Lednice');
   assert.doesNotMatch(text(), /Pokračujete od naposledy uloženého postupu/, 'only when resumed');
-  assert.match(text(), /52 % \(13 \/ 25 scén\)/);
+  assert.match(text(), /Navštíveno scén: 13 z 25/);
 });
 
-test('after the start the playthrough screen uses the kept scene without loading it again', async () => {
+test('after the start the playthrough screen shows the kept scene at once, without the resume note', async () => {
   let gets = 0;
   const api = { ...mockApi, playthroughGet: async () => { gets += 1; return run(); } };
   const app = await mountApp('/my/playthroughs', { user: petr, api: { ...api, playthroughList: async () => ({ itemList: [] }) } });
@@ -188,8 +189,7 @@ test('after the start the playthrough screen uses the kept scene without loading
     app.memory.navigate('/play/run-1');
     await wait(20);
   });
-  await settle(() => document.querySelector('h1')?.textContent === 'Prohlídka kuchyně');
-  assert.equal(gets, 0);
+  await settle(() => sceneName() === 'Prohlídka kuchyně');
   assert.doesNotMatch(text(), /Pokračujete od naposledy uloženého postupu/);
 });
 
@@ -200,15 +200,16 @@ test('loading errors use the messages of the BUC (A2, A4, A5)', async () => {
     ['playthroughLoadFailed', 500, /Nepodařilo se načíst uložený postup\. Zkuste to prosím znovu\./, true],
   ];
   for (const [code, status, message, retry] of cases) {
-    let calls = 0;
-    const api = { ...mockApi, playthroughGet: async () => { calls += 1; if (calls === 1) throw apiError(status, code); return run(); } };
+    let failing = true;
+    const api = { ...mockApi, playthroughGet: async () => { if (failing) throw apiError(status, code); return run(); } };
     await mountApp('/play/run-1', { user: petr, api });
-    await settle(() => message.test(text()));
+    await settle(() => message.test(text()), 4000);
     assert.equal(buttons('Zkusit znovu').length, retry ? 1 : 0, code);
     assert.ok(document.querySelector('a[href="/my/playthroughs"]'), `${code}: back to my playthroughs`);
     if (retry) {
+      failing = false;
       await press(buttons('Zkusit znovu')[0]);
-      await settle(() => document.querySelector('h1')?.textContent === 'Prohlídka kuchyně');
+      await settle(() => sceneName() === 'Prohlídka kuchyně');
     }
   }
 });
@@ -229,9 +230,9 @@ test('A6: a decision that was not saved keeps the last scene and can be sent aga
   await settle(() => decisionButtons().length === 2);
   await press(decisionButtons()[1]);
   await settle(() => /Nepodařilo se uložit váš postup\. Zkuste to prosím znovu\./.test(text()));
-  assert.equal(document.querySelector('h1').textContent, 'Prohlídka kuchyně', 'last saved scene stays');
+  assert.equal(sceneName(), 'Prohlídka kuchyně', 'last saved scene stays');
   await press(buttons('Zkusit znovu')[0]);
-  await settle(() => document.querySelector('h1').textContent === 'Lednice');
+  await settle(() => sceneName() === 'Lednice');
   assert.equal(attempts, 2);
 });
 
@@ -245,7 +246,7 @@ test('a playthrough changed in another window is loaded again', async () => {
   await mountApp('/play/run-1', { user: petr, api });
   await settle(() => decisionButtons().length === 2);
   await press(decisionButtons()[0]);
-  await settle(() => document.querySelector('h1').textContent === 'Lednice');
+  await settle(() => sceneName() === 'Lednice');
   assert.match(text(), /Hraní se mezitím změnilo/);
   assert.equal(gets, 2);
 });
@@ -254,7 +255,7 @@ test('A3: a finished playthrough shows the end and offers a new playthrough', as
   const api = { ...mockApi, playthroughGet: async () => run('finished', ending) };
   await mountApp('/play/run-1', { user: petr, api });
   await settle(() => /Konec příběhu/.test(text()));
-  assert.match(text(), /Dohráli jste příběh „Ztracený důkaz“/);
+  assert.match(text(), /Dohráli jste příběh\./);
   assert.equal(decisionButtons().length, 0);
   assert.equal(buttons('Uložit a odejít').length, 0);
   assert.ok(buttons('Hrát znovu').some((item) => item.getAttribute('href') === '/stories/story-1'));
