@@ -21,6 +21,7 @@ let createRoot;
 let router;
 let ui;
 let components;
+let StoryEditor;
 let ApiError;
 let mockApi;
 const mounted = [];
@@ -43,6 +44,7 @@ before(async () => {
   router = await import('react-router-dom');
   ui = await load('/src/uve/AppProviders.jsx');
   components = await load('/src/components/index.js');
+  ({ default: StoryEditor } = await load('/src/routes/StoryEditor.jsx'));
   ({ ApiError } = await load('/src/api/apiClient.js'));
   mockApi = await load('/src/api/mockApi.js');
 });
@@ -124,6 +126,34 @@ async function draftWithScenes() {
   const { scene: second } = await mockApi.sceneCreate({ storyId: story.id, name: 'Další', content: 'Text další', type: 'regular' });
   return { story, first, second };
 }
+
+function editorAt(storyId, sceneId) {
+  const path = `/editor/${storyId}${sceneId ? `?scene=${sceneId}` : ''}`;
+  return h(router.MemoryRouter, { initialEntries: [path] },
+    h(router.Routes, null, h(router.Route, { path: '/editor/:storyId', element: h(StoryEditor) })));
+}
+
+test('scene deletion requires confirmation, removes incoming decisions and selects the initial scene', async () => {
+  const { story, first, second } = await draftWithScenes();
+  await mockApi.decisionCreate({ sceneId: first.id, targetSceneId: second.id, text: 'Pokračovat dál' });
+  await mount(editorAt(story.id, second.id), { user: petr });
+  await settle(() => Boolean(button('Smazat scénu')));
+  await click('Smazat scénu');
+  await settle(() => Boolean(button('Smazat scénu i volby')));
+  assert.match(text(), /Začátek → Pokračovat dál/);
+  await click('Zrušit');
+  await settle(() => !document.querySelector('[role="dialog"]'));
+  assert.equal((await mockApi.storyGet(story.id)).sceneList.length, 2);
+
+  await click('Smazat scénu');
+  await settle(() => Boolean(button('Smazat scénu i volby')));
+  await click('Smazat scénu i volby');
+  await settle(() => /Úvodní scénu nelze smazat/.test(text()));
+  const refreshed = await mockApi.storyGet(story.id);
+  assert.deepEqual(refreshed.sceneList.map(({ id }) => id), [first.id]);
+  assert.deepEqual(refreshed.sceneList[0].decisions, []);
+  assert.equal(button('Smazat scénu'), undefined);
+});
 
 test('scene form: saving is possible only after a change, then it calls scene/update and reports the saved scene', async () => {
   const { second } = await draftWithScenes();

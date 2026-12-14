@@ -3,6 +3,7 @@ import { Alert, Box, Button, Chip, List, ListItemButton, ListItemText, Paper, Ty
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader.jsx';
+import DeleteSceneButton from '../components/DeleteSceneButton.jsx';
 import SceneForm from '../components/SceneForm.jsx';
 import QueryState from '../components/QueryState.jsx';
 import { storyKey } from '../playthrough/queries.js';
@@ -23,8 +24,6 @@ export const sceneTypeLabel = (type) => SCENE_TYPES.find((item) => item.value ==
 // and lays out the scene list (left) and the selected scene with its decisions (right).
 // The selected scene is in the URL (?scene=<id>), so a scene can be linked and survives a reload.
 //
-// The editing parts are separate PBS tasks and plug into the marked places below:
-// Add Scene, Edit Scene, Delete Scene, Add Decision (components) and Publish Story (header action).
 export default function StoryEditor() {
   const { storyId } = useParams();
   const { api } = useApi();
@@ -51,10 +50,11 @@ function Editor({ story, sceneList }) {
 
   // No scene (or one that no longer exists, e.g. after deleting it) selected: show the initial scene, else the first one.
   useEffect(() => {
-    if (!own || selected || !scenes.length) return;
-    select((scenes.find((scene) => scene.type === 'initial') ?? scenes[0]).id);
+    if (!own || selected) return;
+    const fallback = scenes.find((scene) => scene.type === 'initial') ?? scenes[0];
+    if (fallback || selectedId) select(fallback?.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [own, selected, scenes.length]);
+  }, [own, selected, selectedId, scenes.length]);
 
   const header = (
     <PageHeader
@@ -129,10 +129,10 @@ function SceneDetail({ scene, sceneList, editable, onSelect }) {
       <Paper variant="outlined" component="section" aria-label={`Scéna ${scene.name}`} sx={{ p: 3 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
           <Typography variant="h2" sx={{ fontSize: '1.25rem', fontWeight: 700 }}>{scene.name}</Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
             <Chip label={sceneTypeLabel(scene.type)} size="small" color={scene.type === 'final' ? 'success' : 'default'} />
             {editable && !editing && <Button size="small" variant="outlined" onClick={() => setEditing(true)}>Upravit scénu</Button>}
-            {/* Delete Scene (FE components) goes here, shown only when `editable`. */}
+            {editable && !editing && <DeleteSceneButton scene={scene} sceneList={sceneList} />}
           </Box>
         </Box>
         {editable && editing
