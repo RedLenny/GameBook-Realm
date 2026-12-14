@@ -264,6 +264,32 @@ test('A3: a finished playthrough shows the end and offers a new playthrough', as
   assert.ok(buttons('Hrát znovu').some((item) => item.getAttribute('href') === '/stories/story-1'));
 });
 
+test('a finished playthrough sends the selected stars and handles a previously saved rating', async () => {
+  const votes = [];
+  const api = {
+    ...mockApi,
+    storyGet: async () => ({ story: { authorId: 'another-author' } }),
+    playthroughGet: async () => run('finished', ending),
+    ratingCreate: async (vote) => { votes.push(vote); return {}; },
+  };
+  await mountApp('/play/run-1', { user: petr, api });
+  await settle(() => buttons('Odeslat hodnocení').length === 1);
+  assert.ok(buttons('Odeslat hodnocení')[0].disabled);
+  await press(document.querySelector('input[type="radio"][value="4"]'));
+  await click('Odeslat hodnocení');
+  await settle(() => /Děkujeme za hodnocení/.test(text()));
+  assert.deepEqual(votes, [{ playthroughId: 'run-1', stars: 4 }]);
+
+  await mountApp('/play/run-1', {
+    user: petr, api: { ...api, ratingCreate: async () => { throw apiError(409, 'ratingAlreadyExists'); } },
+  });
+  await settle(() => buttons('Odeslat hodnocení').length === 1);
+  await press(document.querySelector('input[type="radio"][value="5"]'));
+  await click('Odeslat hodnocení');
+  await settle(() => /Tento příběh jste už ohodnotili/.test(text()));
+  assert.equal(buttons('Odeslat hodnocení').length, 0);
+});
+
 test('formatLastPlayed says today, yesterday or the date', () => {
   const now = new Date(2026, 11, 11, 22, 0);
   assert.equal(playthrough.formatLastPlayed(new Date(2026, 11, 11, 14, 27).toISOString(), now), 'Dnes v 14:27');

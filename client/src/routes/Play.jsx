@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader.jsx';
 import { ExitIcon } from '../components/icons.jsx';
 import { isApiError } from '../api/apiClient.js';
 import PlaythroughError from '../playthrough/PlaythroughError.jsx';
+import RatingForm from '../playthrough/RatingForm.jsx';
 import SceneCard from '../playthrough/SceneCard.jsx';
 import { CHOOSE_ERRORS, CONTINUE_ERRORS } from '../playthrough/messages.js';
 import { playthroughKey, playthroughListKey } from '../playthrough/queries.js';
@@ -102,6 +103,7 @@ export default function Play() {
       >
         {chooseError && <PlaythroughError error={chooseError} messages={CHOOSE_ERRORS} onRetry={() => choose.mutate(choose.variables)} />}
         {finished && <Ending storyId={run.storyId} />}
+        {run.state === 'finished' && <RatingForm key={run.id} playthroughId={run.id} storyId={run.storyId} />}
       </SceneCard>
     </>
   );
@@ -121,7 +123,6 @@ function Progress({ progress }) {
   );
 }
 
-// End of the story. Rate Story (FE components) goes here.
 function Ending({ storyId }) {
   return (
     <Alert severity="success">

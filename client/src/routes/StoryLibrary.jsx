@@ -6,6 +6,7 @@ import Loading from '../components/Loading.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import StoryList from '../components/StoryList.jsx';
 import StorySearchBar, { maxSearchLength } from '../components/StorySearchBar.jsx';
+import { storySearchListKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
 
 // Limits of the searchStories command (Application Model): query up to 120 characters, 20 stories per page.
@@ -13,7 +14,7 @@ export const MAX_QUERY_LENGTH = maxSearchLength;
 export const PAGE_SIZE = 20;
 const DEBOUNCE_MS = 300;
 
-export const storySearchKey = (query, pageIndex) => ['storySearch', query, pageIndex];
+export const storySearchKey = (query, pageIndex) => [...storySearchListKey, query, pageIndex];
 
 // Story Library (BUC Search Stories): search of published stories by name, results as cards that open
 // the story detail. Query and page live in the URL (?q=…&page=…), so a search can be shared and Back works.
