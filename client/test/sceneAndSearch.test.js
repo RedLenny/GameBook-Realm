@@ -155,6 +155,32 @@ test('scene deletion requires confirmation, removes incoming decisions and selec
   assert.equal(button('Smazat scénu'), undefined);
 });
 
+test('publishing shows links to invalid scenes and locks the editor after a successful retry', async () => {
+  const { story, first, second } = await draftWithScenes();
+  await mount(editorAt(story.id, first.id), { user: petr });
+  await settle(() => Boolean(button('Publikovat příběh')));
+  await click('Publikovat příběh');
+  await settle(() => Boolean(button('Publikovat')));
+  await click('Publikovat');
+  await settle(() => /Přidejte alespoň jednu koncovou scénu/.test(text()));
+  await click(second.name);
+  await settle(() => document.querySelector('section[aria-label="Scéna Další"]'));
+  assert.equal((await mockApi.storyGet(story.id)).story.state, 'draft');
+
+  await act(async () => {
+    await mockApi.sceneUpdate({ id: second.id, name: second.name, content: second.content, type: 'final' });
+    await mockApi.decisionCreate({ sceneId: first.id, targetSceneId: second.id, text: 'Přejít na konec' });
+  });
+  await click('Publikovat příběh');
+  await settle(() => Boolean(button('Publikovat')));
+  await click('Publikovat');
+  await settle(() => /Příběh je publikovaný/.test(text()));
+  assert.equal(button('Publikovat příběh'), undefined);
+  assert.equal(button('Upravit scénu'), undefined);
+  assert.equal(button('Smazat scénu'), undefined);
+  assert.equal((await mockApi.storyGet(story.id)).story.state, 'published');
+});
+
 test('scene form: saving is possible only after a change, then it calls scene/update and reports the saved scene', async () => {
   const { second } = await draftWithScenes();
   const calls = [];

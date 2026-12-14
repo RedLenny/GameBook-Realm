@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader.jsx';
 import DeleteSceneButton from '../components/DeleteSceneButton.jsx';
+import PublishStoryButton, { PublicationIssues } from '../components/PublishStoryButton.jsx';
 import SceneForm from '../components/SceneForm.jsx';
 import QueryState from '../components/QueryState.jsx';
 import { storyKey } from '../playthrough/queries.js';
@@ -31,13 +32,14 @@ export default function StoryEditor() {
   useBreadcrumbSlot('story', story.data?.story.name);
   return (
     <QueryState query={story} loadingLabel="Načítám příběh…" errorTitle="Příběh se nepodařilo načíst">
-      {(data) => <Editor story={data.story} sceneList={data.sceneList} />}
+      {(data) => <Editor key={data.story.id} story={data.story} sceneList={data.sceneList} />}
     </QueryState>
   );
 }
 
 function Editor({ story, sceneList }) {
   const { user } = useCurrentUser();
+  const [publishIssues, setPublishIssues] = useState([]);
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('scene');
   const scenes = sceneList ?? [];
@@ -60,8 +62,12 @@ function Editor({ story, sceneList }) {
     <PageHeader
       title={story.name}
       meta={[`Stav: ${draft ? 'Koncept' : 'Publikovaný'}`, story.genre && `Žánr: ${story.genre}`, `Scén: ${scenes.length}`]}
-      // Publish Story (FE components) goes here, shown only when `editable`.
-      actions={<Button variant="outlined" color="inherit" component={Link} to={paths.story(story.id)}>Detail příběhu</Button>}
+      actions={(
+        <>
+          <Button variant="outlined" color="inherit" component={Link} to={paths.story(story.id)}>Detail příběhu</Button>
+          {editable && <PublishStoryButton storyId={story.id} onIssues={setPublishIssues} />}
+        </>
+      )}
     />
   );
 
@@ -83,6 +89,7 @@ function Editor({ story, sceneList }) {
       {!draft && (
         <Alert severity="info" sx={{ mb: 3 }}>Příběh je publikovaný, jeho scény a rozhodnutí už nelze měnit.</Alert>
       )}
+      {editable && <PublicationIssues issues={publishIssues} scenes={scenes} onSelect={select} />}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '280px 1fr' }, gap: 3, alignItems: 'start' }}>
         <SceneList scenes={scenes} selectedId={selected?.id} onSelect={select} />
         <Box sx={{ minWidth: 0, display: 'grid', gap: 3 }}>
