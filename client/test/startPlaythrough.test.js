@@ -227,11 +227,19 @@ test('an unknown story shows the error with retry', async () => {
   assert.equal(buttons('Zkusit znovu').length, 1);
 });
 
-test('describeError keeps the backend message for unknown codes', () => {
+test('describeError: unknown technical errors get the BUC message, other unknown codes keep the backend one', () => {
   const known = playthrough.describeError(apiError(404, 'storyNotFound'), playthrough.START_ERRORS);
   assert.equal(known.title, 'Příběh nebyl nalezen.');
-  const unknown = playthrough.describeError(apiError(500, 'somethingNew'), playthrough.START_ERRORS);
-  assert.equal(unknown.text, 'backend: somethingNew');
-  assert.equal(unknown.retry, true);
-  assert.equal(playthrough.describeError(apiError(400, 'invalidDtoIn'), playthrough.START_ERRORS).retry, false);
+  for (const [status, code] of [[500, 'somethingNew'], [502, 'SERVICE_UNAVAILABLE'], [504, 'SERVICE_TIMEOUT'], [0, 'NETWORK_ERROR']]) {
+    assert.deepEqual(playthrough.describeError(apiError(status, code), playthrough.START_ERRORS), playthrough.START_ERRORS.playthroughCreateFailed);
+  }
+  assert.equal(playthrough.describeError(apiError(502, 'x'), playthrough.CONTINUE_ERRORS).title, 'Chyba při načítání hraní');
+  assert.equal(playthrough.describeError(apiError(502, 'x'), playthrough.CHOOSE_ERRORS).title, 'Chyba při ukládání postupu');
+  // Passed on from the Story Service when the story changed during the playthrough (Continue A4).
+  for (const code of ['storyNotPublished', 'sceneNotFound']) {
+    assert.match(playthrough.describeError(apiError(409, code), playthrough.CHOOSE_ERRORS).text, /již nejsou dostupné/);
+  }
+  const invalid = playthrough.describeError(apiError(400, 'invalidDtoIn'), playthrough.START_ERRORS);
+  assert.equal(invalid.text, 'backend: invalidDtoIn');
+  assert.equal(invalid.retry, false);
 });
