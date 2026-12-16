@@ -279,6 +279,41 @@ test('Add Decision validates both fields, excludes the source, retries, updates 
   assert.equal(button('Zobrazit scénu Běžná Další').getAttribute('aria-pressed'), 'true');
 });
 
+test('Add Decision offers to turn an ending into a regular scene and keeps it when the change fails', async () => {
+  const { story, first, second } = await draftWithScenes();
+  await mockApi.sceneUpdate({ ...second, type: 'final' });
+  const calls = [];
+  const api = {
+    ...mockApi,
+    sceneUpdate: async (input) => {
+      calls.push(input);
+      if (calls.length === 1) throw new ApiError({ status: 500, code: 'sceneUpdateFailed', message: 'Zkuste znovu.' });
+      return mockApi.sceneUpdate(input);
+    },
+  };
+  await mount(editorAt(story.id, second.id), { user: petr, api });
+  await settle(() => Boolean(button('Změnit na běžnou scénu')));
+  assert.match(text(), /Z koncové scény nelze přidat rozhodnutí\. Změňte typ scény na běžnou\./);
+  assert.equal(button('Přidat rozhodnutí'), undefined);
+
+  await click('Změnit na běžnou scénu');
+  await settle(() => /Zkuste znovu/.test(text()));
+  assert.equal(button('Přidat rozhodnutí'), undefined);
+
+  await click('Změnit na běžnou scénu');
+  await settle(() => Boolean(button('Přidat rozhodnutí')));
+  assert.deepEqual(calls[1], { id: second.id, name: second.name, content: second.content, type: 'regular' });
+  assert.equal(button('Změnit na běžnou scénu'), undefined);
+  assert.ok(document.activeElement === button('Přidat rozhodnutí'), 'the focus moves to the new button');
+
+  await click('Přidat rozhodnutí');
+  const options = await openSelect();
+  assert.deepEqual(
+    options.map((item) => item.textContent),
+    [first.name],
+  );
+});
+
 test('read-only moderation shows the graph, including cycles and parallel choices, without author controls', async () => {
   const { story, first, second } = await draftWithScenes();
   const data = await mockApi.storyGet(story.id);
@@ -291,6 +326,7 @@ test('read-only moderation shows the graph, including cycles and parallel choice
   for (const action of [
     'Přidat scénu',
     'Přidat rozhodnutí',
+    'Změnit na běžnou scénu',
     'Upravit příběh',
     'Upravit scénu',
     'Smazat scénu',

@@ -157,14 +157,14 @@ function Diagram({ scenes, selectedId, onSelect }) {
               <Typography
                 component="span"
                 variant="caption"
-                color={scene.type === 'final' ? 'success.main' : 'text.secondary'}
+                color={scene.type === 'final' ? 'success' : 'textSecondary'}
               >
                 {sceneTypeLabels[scene.type]}
               </Typography>
               <Typography
                 component="span"
                 variant="body2"
-                color="text.primary"
+                color="textPrimary"
                 noWrap
                 sx={{ maxWidth: '100%', fontWeight: 700 }}
               >

@@ -78,7 +78,7 @@ function DecisionForm({ scene, decision, targets, onSaved, onCancel }) {
   return (
     <FormDialog title={decision ? 'Upravit rozhodnutí' : 'Přidat rozhodnutí'} busy={busy} onCancel={onCancel}>
       <Stack component="form" noValidate onSubmit={submit} spacing={2.5}>
-        <Typography color="text.secondary">
+        <Typography color="textSecondary">
           Výchozí scéna: <strong>{scene.name}</strong>
         </Typography>
         <TextField
@@ -193,13 +193,54 @@ export function DecisionActions({ scene, decision, sceneList, onSaved }) {
   );
 }
 
+// US3, A3: an ending cannot have decisions, so offer the author to turn it into a regular scene.
+function FinalSceneNotice({ scene, onChanged }) {
+  const { api } = useApi();
+  const messages = useMessages();
+  const queryClient = useQueryClient();
+  const change = useMutation({
+    mutationFn: () => api.sceneUpdate({ id: scene.id, name: scene.name, content: scene.content, type: 'regular' }),
+    onSuccess: async (result) => {
+      // Before the refreshed scene replaces this notice, so that the focus can move to the new button.
+      onChanged();
+      await savedScene(queryClient, result.scene);
+      messages.success('Typ scény byl změněn na běžnou.');
+    },
+    onError: (error) => {
+      messages.error(error);
+      queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
+    },
+  });
+  return (
+    <>
+      <Typography variant="body2" color="textSecondary" sx={{ mt: 1.5 }}>
+        Z koncové scény nelze přidat rozhodnutí. Změňte typ scény na běžnou.
+      </Typography>
+      <Button variant="outlined" disabled={change.isPending} onClick={() => change.mutate()} sx={{ mt: 2 }}>
+        {change.isPending ? 'Měním typ…' : 'Změnit na běžnou scénu'}
+      </Button>
+    </>
+  );
+}
+
 export default function AddDecisionButton({ scene, sceneList, onSaved }) {
   const [open, setOpen] = useState(false);
+  const [typeChanged, setTypeChanged] = useState(false);
   const targets = sceneList.filter((item) => item.id !== scene.id && item.storyId === scene.storyId);
-  if (scene.type === 'final') return null;
+  if (scene.type === 'final') {
+    return (
+      <FinalSceneNotice
+        scene={scene}
+        onChanged={() => {
+          setTypeChanged(true);
+          onSaved();
+        }}
+      />
+    );
+  }
   if (!targets.length || scene.decisions.length >= maxDecisionsPerScene) {
     return (
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+      <Typography variant="body2" color="textSecondary" sx={{ mt: 1.5 }}>
         {!targets.length
           ? 'Nejprve přidejte další scénu, do které může volba vést.'
           : `Scéna již obsahuje maximální počet rozhodnutí (${maxDecisionsPerScene}).`}
@@ -208,7 +249,14 @@ export default function AddDecisionButton({ scene, sceneList, onSaved }) {
   }
   return (
     <>
-      <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setOpen(true)} sx={{ mt: 2 }}>
+      {/* After the type change this button replaces the focused one, so keyboard users continue from here. */}
+      <Button
+        variant="outlined"
+        autoFocus={typeChanged}
+        startIcon={<AddIcon />}
+        onClick={() => setOpen(true)}
+        sx={{ mt: 2 }}
+      >
         Přidat rozhodnutí
       </Button>
       {open && (
