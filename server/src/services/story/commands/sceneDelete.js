@@ -8,22 +8,29 @@ const OPERATION = 'scene/delete';
 // dtoIn podle Application Modelu (Command deleteScene).
 export const sceneDeleteSchema = z.object({
   id: objectIdInput,
-  removeIncomingDecisions: z.boolean().default(false),
+  // Starší klienti příznak stále posílají. Odkazy už nikdy nemažeme za autora.
+  removeIncomingDecisions: z.boolean().optional(),
 });
 
 // POST /api/stories/scene/delete (přes gateway), profily Users a Authorities.
 // Scénu smí smazat jen autor příběhu (Authorities cizí obsah neupravují) a jen v konceptu.
-// Úvodní scénu smazat nelze. Vedou-li do scény rozhodnutí z jiných scén, smazání vyžaduje
-// potvrzení removeIncomingDecisions: true a ta rozhodnutí se odstraní spolu se scénou
-// (rozhodnutí týmu 5. 12. 2026: varianta A podle Command deleteScene).
-export function mountSceneDelete(router, { stories, scenes, audit, token, writeStory }) {
-  router.post('/scene/delete', gatewayPlayer(token), commandInput(sceneDeleteSchema, 'body'),
+// Úvodní scénu ani scénu s příchozími rozhodnutími nelze odstranit.
+export function mountSceneDelete(router, { stories, scenes, audit, token, writeStory, touchDraft }) {
+  router.post(
+    '/scene/delete',
+    gatewayPlayer(token),
+    commandInput(sceneDeleteSchema, 'body'),
     asyncHandler(async (req, res) => {
-      const { id, removeIncomingDecisions } = req.dtoIn;
+      const { id } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorName: req.playerName, actorProfiles: req.playerProfiles, operation: OPERATION,
-        entityType: 'scene', entityId: id, storyId: null,
+        actorId: playerId,
+        actorName: req.playerName,
+        actorProfiles: req.playerProfiles,
+        operation: OPERATION,
+        entityType: 'scene',
+        entityId: id,
+        storyId: null,
         detail: { incomingDecisionCount: 0, removedIncomingDecisionCount: 0 },
       };
       const missingScene = () => new AppError(404, 'sceneNotFound', 'Vybraná scéna nebyla nalezena.', { id });
@@ -41,8 +48,10 @@ export function mountSceneDelete(router, { stories, scenes, audit, token, writeS
             throw new AppError(403, 'userNotAuthorized', 'Uživatel nemá oprávnění odstranit tuto scénu.', { id });
           }
           if (story.state !== 'draft') {
-            throw new AppError(409, 'storyNotEditable', 'Scény publikovaného příběhu nelze odstraňovat.',
-              { storyId, state: story.state });
+            throw new AppError(409, 'storyNotEditable', 'Scény publikovaného příběhu nelze odstraňovat.', {
+              storyId,
+              state: story.state,
+            });
           }
           const current = await scenes.getInStory(storyId, id);
           if (!current) throw missingScene();
@@ -52,36 +61,40 @@ export function mountSceneDelete(router, { stories, scenes, audit, token, writeS
 
           const incoming = await scenes.listIncomingDecisions(storyId, id);
           record.detail.incomingDecisionCount = incoming.length;
-          if (incoming.length && !removeIncomingDecisions) {
-            throw new AppError(409, 'sceneHasIncomingDecisions',
-              'Na tuto scénu vedou rozhodnutí z jiných scén. Potvrďte také jejich odstranění.',
-              { id, incomingDecisionCount: incoming.length, incomingDecisionList: incoming });
-          }
-          // Nejdřív rozhodnutí, pak scéna: když smazání scény selže, nezůstane žádný odkaz do prázdna
-          // a autor může smazání zopakovat.
           if (incoming.length) {
-            record.detail.removedIncomingDecisionCount = await scenes.removeIncomingDecisions(storyId, id);
+            throw new AppError(
+              409,
+              'sceneHasIncomingDecisions',
+              'Na tuto scénu vedou rozhodnutí z jiných scén. Nejprve je odstraňte nebo přesměrujte.',
+              { id, incomingDecisionCount: incoming.length, incomingDecisionList: incoming.slice(0, 100) },
+            );
           }
-          if (!await scenes.delete(id)) throw missingScene();
+          await stories.markDeleted(id, storyId);
+          if (!(await scenes.delete(id))) throw missingScene();
+          await touchDraft(req, storyId);
         });
       } catch (error) {
         let failure = error;
         if (!(error instanceof AppError)) {
           console.error({ requestId, operation: OPERATION, error: error.message });
-          failure = new AppError(500, 'sceneDeleteFailed', 'Scénu se nepodařilo odstranit. Zkuste to prosím znovu.', { id });
+          failure = new AppError(500, 'sceneDeleteFailed', 'Scénu se nepodařilo odstranit. Zkuste to prosím znovu.', {
+            id,
+          });
         }
-        await audit.tryCreate({
-          ...record, result: failure.status < 500 ? 'denied' : 'error', errorCode: failure.code,
-        }, { requestId });
+        await audit.tryCreate(
+          {
+            ...record,
+            result: failure.status < 500 ? 'denied' : 'error',
+            errorCode: failure.code,
+          },
+          { requestId },
+        );
         throw failure;
       }
 
-      const { removedIncomingDecisionCount } = record.detail;
-      const uuAppErrorMap = { ...req.uuAppErrorMap };
-      if (removedIncomingDecisionCount) {
-        uuAppErrorMap.incomingDecisionsRemoved = { storyId, removedIncomingDecisionCount };
-      }
+      const { uuAppErrorMap } = req;
       await audit.tryCreate({ ...record, result: 'success' }, { requestId });
-      res.json({ deletedSceneId: id, storyId, removedIncomingDecisionCount, uuAppErrorMap });
-    }));
+      res.json({ deletedSceneId: id, storyId, removedIncomingDecisionCount: 0, uuAppErrorMap });
+    }),
+  );
 }

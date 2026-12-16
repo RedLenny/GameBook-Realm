@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, beforeEach, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 import { createApp } from '../../server/src/app.js';
 
 // FE API client: requests through the gateway, error contract, 401 handling and the mock.
@@ -18,13 +17,7 @@ before(async () => {
   backend = createApp().listen(0);
   await once(backend, 'listening');
   process.env.VITE_API_URL = `http://127.0.0.1:${backend.address().port}`;
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   client = await vite.ssrLoadModule('/src/api/apiClient.js');
   httpApi = await vite.ssrLoadModule('/src/api/httpApi.js');
   mockApi = await vite.ssrLoadModule('/src/api/mockApi.js');
@@ -46,11 +39,16 @@ function respond(status, body, { raw } = {}) {
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
     return new Response(raw ?? (body === undefined ? null : JSON.stringify(body)), {
-      status, headers: { 'content-type': 'application/json' },
+      status,
+      headers: { 'content-type': 'application/json' },
     });
   };
 }
-const caught = (promise) => promise.then(() => assert.fail('the call should fail'), (error) => error);
+const caught = (promise) =>
+  promise.then(
+    () => assert.fail('the call should fail'),
+    (error) => error,
+  );
 
 test('GET sends the session cookie and builds the query without empty values', async () => {
   respond(200, { itemList: [] });
@@ -61,6 +59,36 @@ test('GET sends the session cookie and builds the query without empty values', a
   assert.equal(init.credentials, 'include');
   assert.equal(init.body, undefined);
   assert.equal(init.headers['content-type'], undefined);
+});
+
+test('storyGet combines all scene pages and refuses a partial or changing graph', async () => {
+  const story = { id: '6720a1f0c2b5a1d3e4f50001', sceneCount: 3, state: 'draft', updatedAt: '2026-12-01T18:00:00Z' };
+  const sceneList = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const first = { story, sceneList: sceneList.slice(0, 2), nextSceneOffset: 2, uuAppErrorMap: {} };
+  const last = { story, sceneList: sceneList.slice(2) };
+  const request = async (second) => {
+    const pages = [first, second];
+    const id = story.id.toUpperCase();
+    globalThis.fetch = async (url) => {
+      const expected = pages.length === 2 ? `?id=${id}` : `?id=${id}&sceneOffset=2`;
+      assert.equal(new URL(url).search, expected);
+      return Response.json(pages.shift());
+    };
+    return httpApi.storyGet(id);
+  };
+  assert.deepEqual(await request(last), { story, sceneList, uuAppErrorMap: {} });
+  for (const change of [
+    { story: { ...story, id: '6720a1f0c2b5a1d3e4f50002' } },
+    { story: { ...story, state: 'published' } },
+    { story: { ...story, sceneCount: 4 } },
+    { story: { ...story, updatedAt: '2026-12-01T18:01:00Z' } },
+    { sceneList: [] },
+    { sceneList: [sceneList[0]] },
+    { sceneList: [sceneList[0], sceneList[2]] },
+    { nextSceneOffset: 2 },
+  ]) {
+    await assert.rejects(request({ ...last, ...change }), { status: 409, code: 'storyChanged' });
+  }
 });
 
 test('POST sends JSON with only the command fields', async () => {
@@ -74,19 +102,38 @@ test('POST sends JSON with only the command fields', async () => {
 });
 
 test('the gateway error contract becomes ApiError', async () => {
-  respond(409, { error: 'Hráč už má tento příběh rozehraný.', code: 'playthroughInProgress', details: { playthroughId: 'p1' }, requestId: 'r1' });
+  respond(409, {
+    error: 'Hráč už má tento příběh rozehraný.',
+    code: 'playthroughInProgress',
+    details: { playthroughId: 'p1' },
+    requestId: 'r1',
+  });
   const error = await caught(httpApi.playthroughStart({ storyId: 'abc' }));
   assert.ok(error instanceof client.ApiError);
   assert.ok(client.isApiError(error));
   assert.deepEqual(
-    { status: error.status, code: error.code, message: error.message, details: error.details, requestId: error.requestId },
-    { status: 409, code: 'playthroughInProgress', message: 'Hráč už má tento příběh rozehraný.', details: { playthroughId: 'p1' }, requestId: 'r1' },
+    {
+      status: error.status,
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      requestId: error.requestId,
+    },
+    {
+      status: 409,
+      code: 'playthroughInProgress',
+      message: 'Hráč už má tento příběh rozehraný.',
+      details: { playthroughId: 'p1' },
+      requestId: 'r1',
+    },
   );
   assert.deepEqual(JSON.parse(calls[0].init.body), { storyId: 'abc', restart: false });
 });
 
 test('unreachable backend, 5xx without a body and invalid JSON have clear errors', async () => {
-  globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+  globalThis.fetch = async () => {
+    throw new TypeError('fetch failed');
+  };
   let error = await caught(httpApi.storyGet('x'));
   assert.deepEqual([error.status, error.code, error.message], [0, 'NETWORK_ERROR', 'Backend není dostupný']);
 
@@ -164,6 +211,7 @@ test('mock: search, play to the end, read the playthrough and rate', async () =>
   assert.deepEqual(read.currentScene, started.currentScene);
   const listed = await mockApi.playthroughList();
   assert.equal(listed.pageInfo.total, 1);
+  assert.equal(listed.pageInfo.pageSize, 50);
   assert.equal(listed.itemList[0].currentSceneName, started.currentScene.name);
 
   const early = await caught(mockApi.ratingCreate({ playthroughId: id, stars: 4 }));
@@ -171,7 +219,10 @@ test('mock: search, play to the end, read the playthrough and rate', async () =>
 
   let step = started;
   while (step.playthrough.state === 'inProgress') {
-    step = await mockApi.playthroughChooseDecision({ playthroughId: id, decisionId: step.currentScene.decisionList[0].id });
+    step = await mockApi.playthroughChooseDecision({
+      playthroughId: id,
+      decisionId: step.currentScene.decisionList[0].id,
+    });
   }
   assert.equal(step.currentScene.type, 'final');
   assert.deepEqual(step.currentScene.decisionList, []);
@@ -181,6 +232,7 @@ test('mock: search, play to the end, read the playthrough and rate', async () =>
   assert.deepEqual([rated.rating.stars, rated.averageRating, rated.ratingCount], [4, 4, 1]);
   assert.equal((await caught(mockApi.ratingCreate({ playthroughId: id, stars: 5 }))).code, 'ratingAlreadyExists');
   assert.equal((await mockApi.ratingGetStats(storyId)).ratingCount, 1);
+  assert.equal((await mockApi.ratingGetMine(storyId)).stars, rated.rating.stars);
 });
 
 test('mock: create a story, publish it and the author cannot rate it', async () => {
@@ -188,28 +240,69 @@ test('mock: create a story, publish it and the author cannot rate it', async () 
   assert.equal(story.name, 'Nový příběh');
   const check = await caught(mockApi.storyPublish(story.id));
   assert.equal(check.code, 'publishCheckFailed');
-  assert.deepEqual(check.details.issueList.map(({ code }) => code), ['missingInitialScene', 'missingFinalScene']);
+  assert.deepEqual(
+    check.details.issueList.map(({ code }) => code),
+    ['missingInitialScene', 'missingFinalScene'],
+  );
 
-  const { scene: start } = await mockApi.sceneCreate({ storyId: story.id, name: 'Začátek', content: 'Text', type: 'initial' });
-  const { scene: end } = await mockApi.sceneCreate({ storyId: story.id, name: 'Konec', content: 'Text', type: 'final' });
-  assert.equal((await caught(mockApi.decisionCreate({ sceneId: end.id, text: 'Zpět', targetSceneId: start.id }))).code,
-    'finalSceneDecisionForbidden');
+  const { scene: start } = await mockApi.sceneCreate({
+    storyId: story.id,
+    name: 'Začátek',
+    content: 'Text',
+    type: 'initial',
+  });
+  const { scene: end } = await mockApi.sceneCreate({
+    storyId: story.id,
+    name: 'Konec',
+    content: 'Text',
+    type: 'final',
+  });
+  assert.equal(
+    (await caught(mockApi.sceneCreate({ storyId: story.id, name: 'Druhý', content: 'Text', type: 'initial' }))).code,
+    'initialSceneAlreadyExists',
+  );
+  assert.equal(
+    (await caught(mockApi.decisionCreate({ sceneId: start.id, text: 'Zpět', targetSceneId: start.id }))).code,
+    'targetSceneSameAsSource',
+  );
+  assert.equal(
+    (await caught(mockApi.decisionCreate({ sceneId: end.id, text: 'Zpět', targetSceneId: start.id }))).code,
+    'finalSceneDecisionForbidden',
+  );
   await mockApi.decisionCreate({ sceneId: start.id, text: 'Dál', targetSceneId: end.id });
-  assert.equal((await caught(mockApi.sceneUpdate({ id: start.id, name: 'Z', content: 'T', type: 'final' }))).code,
-    'finalSceneHasDecisions');
+  assert.equal(
+    (await caught(mockApi.sceneUpdate({ id: start.id, name: 'Z', content: 'T', type: 'final' }))).code,
+    'finalSceneHasDecisions',
+  );
   assert.equal((await caught(mockApi.sceneDelete({ id: start.id }))).code, 'sceneIsInitial');
 
   const draft = await mockApi.storyGet(story.id);
   assert.equal(draft.sceneList.length, 2);
   assert.equal((await mockApi.storyList({ state: 'draft' })).pageInfo.total, 1);
 
-  assert.equal((await mockApi.storyPublish(story.id)).story.state, 'published');
-  const notEditable = await caught(mockApi.sceneCreate({ storyId: story.id, name: 'X', content: 'Y', type: 'regular' }));
+  const published = await mockApi.storyPublish(story.id);
+  assert.equal(published.story.state, 'published');
+  assert.equal(published.story.sceneCount, draft.sceneList.length);
+  const catalogue = await mockApi.storySearch();
+  const dates = catalogue.itemList.map((item) => Date.parse(item.publishedAt));
+  assert.deepEqual(
+    dates,
+    [...dates].sort((a, b) => b - a),
+  );
+  const notEditable = await caught(
+    mockApi.sceneCreate({ storyId: story.id, name: 'X', content: 'Y', type: 'regular' }),
+  );
   assert.deepEqual([notEditable.status, notEditable.code], [409, 'storyNotEditable']);
 
   const { playthrough } = await mockApi.playthroughStart({ storyId: story.id });
-  await mockApi.playthroughChooseDecision({ playthroughId: playthrough.id, decisionId: (await mockApi.playthroughGet(playthrough.id)).currentScene.decisionList[0].id });
-  assert.equal((await caught(mockApi.ratingCreate({ playthroughId: playthrough.id, stars: 5 }))).code, 'ownStoryRatingForbidden');
+  await mockApi.playthroughChooseDecision({
+    playthroughId: playthrough.id,
+    decisionId: (await mockApi.playthroughGet(playthrough.id)).currentScene.decisionList[0].id,
+  });
+  assert.equal(
+    (await caught(mockApi.ratingCreate({ playthroughId: playthrough.id, stars: 5 }))).code,
+    'ownStoryRatingForbidden',
+  );
 });
 
 test('mock: invalid input, unknown ids and logout behave like the backend', async () => {
@@ -227,23 +320,50 @@ test('mock: invalid input, unknown ids and logout behave like the backend', asyn
   assert.equal((await mockApi.getMe()).name, 'Petr');
 });
 
-test('mock: scene/delete asks for confirmation when decisions lead to the scene, like the backend', async () => {
+test('mock: scene/delete refuses legacy confirmation when decisions lead to the scene, like the backend', async () => {
   const { story } = await mockApi.storyCreate({ name: 'Mazání scén' });
-  const { scene: start } = await mockApi.sceneCreate({ storyId: story.id, name: 'Začátek', content: 'Text', type: 'initial' });
-  const { scene: kitchen } = await mockApi.sceneCreate({ storyId: story.id, name: 'Kuchyně', content: 'Text', type: 'regular' });
+  const { scene: start } = await mockApi.sceneCreate({
+    storyId: story.id,
+    name: 'Začátek',
+    content: 'Text',
+    type: 'initial',
+  });
+  const { scene: kitchen } = await mockApi.sceneCreate({
+    storyId: story.id,
+    name: 'Kuchyně',
+    content: 'Text',
+    type: 'regular',
+  });
   await mockApi.decisionCreate({ sceneId: start.id, text: 'Do kuchyně', targetSceneId: kitchen.id });
 
   const blocked = await caught(mockApi.sceneDelete({ id: kitchen.id }));
-  assert.deepEqual([blocked.status, blocked.code, blocked.details.incomingDecisionCount], [409, 'sceneHasIncomingDecisions', 1]);
-  const deleted = await mockApi.sceneDelete({ id: kitchen.id, removeIncomingDecisions: true });
+  assert.deepEqual(
+    [blocked.status, blocked.code, blocked.details.incomingDecisionCount],
+    [409, 'sceneHasIncomingDecisions', 1],
+  );
+  const confirmed = await caught(mockApi.sceneDelete({ id: kitchen.id, removeIncomingDecisions: true }));
+  assert.equal(confirmed.code, 'sceneHasIncomingDecisions');
+  const [{ decisionId }] = confirmed.details.incomingDecisionList;
+  const updated = await mockApi.decisionUpdate({
+    sceneId: start.id,
+    decisionId,
+    text: 'Do druhé místnosti',
+    targetSceneId: kitchen.id,
+  });
+  assert.equal(updated.scene.decisions[0].text, 'Do druhé místnosti');
+  await mockApi.decisionDelete({ sceneId: start.id, decisionId });
+  const deleted = await mockApi.sceneDelete({ id: kitchen.id });
   assert.deepEqual(deleted, {
-    deletedSceneId: kitchen.id, storyId: story.id, removedIncomingDecisionCount: 1,
-    uuAppErrorMap: { incomingDecisionsRemoved: { storyId: story.id, removedIncomingDecisionCount: 1 } },
+    deletedSceneId: kitchen.id,
+    storyId: story.id,
+    removedIncomingDecisionCount: 0,
+    uuAppErrorMap: {},
   });
   assert.deepEqual((await mockApi.storyGet(story.id)).sceneList.find(({ id }) => id === start.id).decisions, []);
   const check = await caught(mockApi.storyPublish(story.id));
   assert.deepEqual(check.details.issueList, [
-    { code: 'missingFinalScene', sceneId: null }, { code: 'deadEndScene', sceneId: start.id },
+    { code: 'missingFinalScene', sceneId: null },
+    { code: 'deadEndScene', sceneId: start.id },
   ]);
 });
 
@@ -251,10 +371,14 @@ test('mock: playthrough/get returns history and rejects an abandoned playthrough
   const [{ id: storyId }] = (await mockApi.storySearch({ query: 'důkaz' })).itemList;
   const first = await mockApi.playthroughStart({ storyId, restart: true });
   const step = await mockApi.playthroughChooseDecision({
-    playthroughId: first.playthrough.id, decisionId: first.currentScene.decisionList[0].id,
+    playthroughId: first.playthrough.id,
+    decisionId: first.currentScene.decisionList[0].id,
   });
   const read = await mockApi.playthroughGet(first.playthrough.id);
-  assert.deepEqual(read.playthrough.history.map(({ sceneId }) => sceneId), [first.currentScene.id]);
+  assert.deepEqual(
+    read.playthrough.history.map(({ sceneId }) => sceneId),
+    [first.currentScene.id],
+  );
   assert.equal(read.currentScene.id, step.currentScene.id);
 
   await mockApi.playthroughStart({ storyId, restart: true });
@@ -262,3 +386,20 @@ test('mock: playthrough/get returns history and rejects an abandoned playthrough
   assert.deepEqual([abandoned.status, abandoned.code], [409, 'playthroughAbandoned']);
 });
 
+test('mock: a late create request cannot undo a deletion', async () => {
+  const options = { requestKey: 'b'.repeat(32) };
+  const draft = { name: 'Opakované odeslání' };
+  const { story } = await mockApi.storyCreate(draft, options);
+  const input = { storyId: story.id, name: 'Úvod', content: 'Text', type: 'initial' };
+  const { scene: start } = await mockApi.sceneCreate(input);
+  const ending = { ...input, type: 'final', name: 'Konec' };
+  const { scene: end } = await mockApi.sceneCreate(ending, options);
+  const choice = { sceneId: start.id, text: 'Dál', targetSceneId: end.id };
+  const { scene } = await mockApi.decisionCreate(choice, options);
+  await mockApi.decisionDelete({ sceneId: start.id, decisionId: scene.decisions[0].id });
+  await assert.rejects(mockApi.decisionCreate(choice, options), { code: 'requestKeyConflict' });
+  await mockApi.sceneDelete({ id: end.id });
+  await assert.rejects(mockApi.sceneCreate(ending, options), { code: 'requestKeyConflict' });
+  await mockApi.storyDeleteDraft(story.id);
+  await assert.rejects(mockApi.storyCreate(draft, options), { code: 'requestKeyConflict' });
+});

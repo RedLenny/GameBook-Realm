@@ -2,110 +2,154 @@ import { z } from 'zod';
 import { commandInput, objectIdInput } from '../../../shared/commandInput.js';
 import { AppError, asyncHandler } from '../../../shared/errors.js';
 import { gatewayPlayer } from '../../../shared/internalAuth.js';
+import { checkReplay, creationId, requestKeyInput } from '../creationKey.js';
 import { sceneLimits } from '../limits.js';
 
-const OPERATION = 'decision/create';
-
-// dtoIn podle Application Modelu (Command addDecision). Text se ořízne, takže text jen z mezer neprojde.
-export const decisionCreateSchema = z.object({
+const decisionInput = z.object({
   sceneId: objectIdInput,
   text: z.string().trim().min(1).max(sceneLimits.maxDecisionTextLength),
   targetSceneId: objectIdInput,
 });
 
-// POST /api/stories/decision/create (přes gateway), profily Users a Authorities.
-// Rozhodnutí přidává jen autor do konceptu. Limit rozhodnutí na scénu hlídá DAO atomicky.
-export function mountDecisionCreate(router, { stories, scenes, audit, token, writeStory }) {
-  router.post('/decision/create', gatewayPlayer(token), commandInput(decisionCreateSchema, 'body'),
-    asyncHandler(async (req, res) => {
-      const { sceneId, text, targetSceneId } = req.dtoIn;
-      const { requestId } = req;
-      const record = {
-        actorId: req.playerId, actorName: req.playerName,
-        actorProfiles: req.playerProfiles,
-        operation: OPERATION,
-        entityType: 'decision',
-        storyId: null,
-        detail: { sceneId, targetSceneId },
-      };
-      // Zamítnutý (denied) i neúspěšný (error) pokus se zapíše do audit logu a vrátí chybu.
-      const fail = async (result, status, code, message, details) => {
-        await audit.tryCreate({ ...record, result, errorCode: code }, { requestId });
-        return new AppError(status, code, message, details);
-      };
-      const createFailed = (error) => {
-        console.error({ requestId, operation: OPERATION, error: error.message });
-        return fail('error', 500, 'decisionCreateFailed', 'Rozhodnutí se nepodařilo uložit. Zkuste to prosím znovu.', { sceneId });
-      };
-      const sceneNotFound = () => fail('denied', 404, 'sceneNotFound', 'Výchozí scéna nebyla nalezena.', { sceneId });
-      const finalForbidden = () => fail('denied', 409, 'finalSceneDecisionForbidden',
-        'Z koncové scény nelze přidat rozhodnutí. Změňte typ scény na běžnou.', { sceneId, type: 'final' });
+export const decisionCreateSchema = decisionInput.extend({ requestKey: requestKeyInput });
+const decisionUpdateSchema = decisionInput.extend({ decisionId: objectIdInput });
+const decisionDeleteSchema = z.object({ sceneId: objectIdInput, decisionId: objectIdInput });
 
-      // 2. Výchozí scéna a příběh.
-      let scene;
-      try {
-        scene = await scenes.get(sceneId);
-      } catch (error) {
-        throw await createFailed(error);
-      }
-      if (!scene) throw await sceneNotFound();
-      record.storyId = scene.storyId;
-      await writeStory(scene.storyId, async () => {
-        let story;
+async function checkTarget(scenes, scene, targetSceneId) {
+  const { id: sceneId } = scene;
+  if (scene.type === 'final') {
+    throw new AppError(
+      409,
+      'finalSceneDecisionForbidden',
+      'Z koncové scény nelze přidat rozhodnutí. Změňte typ scény na běžnou.',
+      { sceneId, type: 'final' },
+    );
+  }
+  if (sceneId === targetSceneId) {
+    throw new AppError(400, 'targetSceneSameAsSource', 'Rozhodnutí musí vést do jiné scény příběhu.', {
+      sceneId,
+      targetSceneId,
+    });
+  }
+  const target = await scenes.get(targetSceneId);
+  if (!target) throw new AppError(404, 'targetSceneNotFound', 'Cílová scéna nebyla nalezena.', { targetSceneId });
+  if (target.storyId !== scene.storyId) {
+    throw new AppError(400, 'targetSceneDifferentStory', 'Cílová scéna musí patřit do stejného příběhu.', {
+      sceneId,
+      targetSceneId,
+    });
+  }
+}
+
+// Rozhodnutí patří výchozí scéně. Všechny tři příkazy sdílejí kontrolu autora,
+// uzamčení při publikaci i ochranu před souběžným smazáním cílové scény.
+export function mountDecisions(router, { stories, scenes, audit, token, writeStory, touchDraft }) {
+  function handlers(action, schema, errorCode) {
+    const operation = 'decision/' + action;
+    return [
+      gatewayPlayer(token),
+      commandInput(schema, 'body'),
+      asyncHandler(async (req, res) => {
+        const { sceneId, decisionId, text, targetSceneId, requestKey } = req.dtoIn;
+        const { requestId, playerId } = req;
+        const record = {
+          actorId: playerId,
+          actorName: req.playerName,
+          actorProfiles: req.playerProfiles,
+          operation,
+          entityType: 'decision',
+          entityId: decisionId,
+          storyId: null,
+          detail: { sceneId, targetSceneId },
+        };
+        const missing = () => new AppError(404, 'sceneNotFound', 'Výchozí scéna nebyla nalezena.', { sceneId });
+        const missingDecision = () =>
+          new AppError(404, 'decisionNotFound', 'Rozhodnutí nebylo nalezeno.', { sceneId, decisionId });
+
+        let updated,
+          replayed = false;
         try {
-          scene = await scenes.getInStory(record.storyId, sceneId);
-          if (scene) story = await stories.get(scene.storyId);
+          const source = await scenes.get(sceneId);
+          if (!source) throw missing();
+          const { storyId } = source;
+          record.storyId = storyId;
+          updated = await writeStory(storyId, async () => {
+            const scene = await scenes.getInStory(storyId, sceneId);
+            if (!scene) throw missing();
+            const story = await stories.get(storyId);
+            if (!story) throw new AppError(404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId });
+            if (story.authorId !== playerId) {
+              throw new AppError(403, 'userNotAuthorized', 'Rozhodnutí může upravovat jen autor příběhu.', { sceneId });
+            }
+            if (story.state !== 'draft') {
+              throw new AppError(409, 'storyNotEditable', 'Rozhodnutí publikovaného příběhu nelze měnit.', {
+                storyId,
+                state: story.state,
+              });
+            }
+            const saved = async (result) => {
+              if (result) await touchDraft(req, storyId);
+              return result;
+            };
+            if (decisionId) {
+              const previous = scene.decisions.find((item) => item.id === decisionId);
+              if (!previous) throw missingDecision();
+              if (action === 'delete') {
+                record.detail.targetSceneId = previous.targetSceneId;
+                await stories.markDeleted(decisionId, storyId);
+                return saved(await scenes.removeDecision(sceneId, decisionId));
+              }
+              record.detail.previousTargetSceneId = previous.targetSceneId;
+            }
+
+            await checkTarget(scenes, scene, targetSceneId);
+            const input = { text, targetSceneId };
+            if (action === 'update') return saved(await scenes.updateDecision(sceneId, decisionId, input));
+
+            const id = creationId(operation, playerId, requestKey, sceneId);
+            const existing = id && scene.decisions.find((item) => item.id === id.toHexString());
+            if (existing) {
+              checkReplay(existing, input);
+              replayed = true;
+              return scene;
+            }
+            if (id) await stories.checkCreationId(id);
+            const result = await scenes.addDecision(sceneId, input, { id });
+            if (!result) {
+              throw new AppError(409, 'decisionLimitExceeded', 'Scéna již obsahuje maximální počet rozhodnutí.', {
+                sceneId,
+                maxDecisionsPerScene: sceneLimits.maxDecisionsPerScene,
+              });
+            }
+            record.entityId = result.decision.id;
+            return saved(result.scene);
+          });
+          if (!updated) throw missingDecision();
         } catch (error) {
-          throw await createFailed(error);
+          let failure = error;
+          if (!(error instanceof AppError)) {
+            console.error({ requestId, operation, error: error.message });
+            failure = new AppError(500, errorCode, 'Změnu rozhodnutí se nepodařilo uložit. Zkuste to znovu.', {
+              sceneId,
+            });
+          }
+          await audit.tryCreate(
+            {
+              ...record,
+              result: failure.status < 500 ? 'denied' : 'error',
+              errorCode: failure.code,
+            },
+            { requestId },
+          );
+          throw failure;
         }
-        if (!scene) throw await sceneNotFound();
-        if (!story) throw await fail('denied', 404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId: scene.storyId });
+        if (!replayed) await audit.tryCreate({ ...record, result: 'success' }, { requestId });
+        res.status(action === 'create' ? 201 : 200).json({ scene: updated, uuAppErrorMap: req.uuAppErrorMap });
+      }),
+    ];
+  }
 
-        // 3. Oprávnění autora a stav příběhu.
-        if (story.authorId !== req.playerId) {
-          throw await fail('denied', 403, 'userNotAuthorized',
-            'Uživatel nemá oprávnění přidávat rozhodnutí k této scéně.', { sceneId });
-        }
-        if (story.state !== 'draft') {
-          throw await fail('denied', 409, 'storyNotEditable',
-            'K publikovanému příběhu nelze přidávat nová rozhodnutí.', { storyId: story.id, state: story.state });
-        }
-
-        // 4. Výchozí a cílová scéna.
-        if (scene.type === 'final') throw await finalForbidden();
-        let target;
-        try {
-          target = await scenes.get(targetSceneId);
-        } catch (error) {
-          throw await createFailed(error);
-        }
-        if (!target) throw await fail('denied', 404, 'targetSceneNotFound', 'Cílová scéna nebyla nalezena.', { targetSceneId });
-        if (target.storyId !== scene.storyId) {
-          throw await fail('denied', 400, 'targetSceneDifferentStory',
-            'Cílová scéna musí patřit do stejného příběhu.', { sceneId, targetSceneId });
-        }
-        if (targetSceneId === sceneId) {
-          throw await fail('denied', 400, 'targetSceneSameAsSource',
-            'Rozhodnutí musí vést do jiné scény příběhu.', { sceneId, targetSceneId });
-        }
-
-        // 5. Uložení. DAO vrátí null, když je scéna smazaná, koncová nebo už má maximum rozhodnutí.
-        let result, current;
-        try {
-          result = await scenes.addDecision(sceneId, { text, targetSceneId });
-          if (!result) current = await scenes.get(sceneId);
-        } catch (error) {
-          throw await createFailed(error);
-        }
-        if (!result) {
-          if (!current) throw await sceneNotFound();
-          if (current.type === 'final') throw await finalForbidden();
-          throw await fail('denied', 409, 'decisionLimitExceeded', 'Scéna již obsahuje maximální počet rozhodnutí.',
-            { sceneId, maxDecisionsPerScene: sceneLimits.maxDecisionsPerScene });
-        }
-
-        await audit.tryCreate({ ...record, entityId: result.decision.id, result: 'success' }, { requestId });
-        res.status(201).json({ scene: result.scene, uuAppErrorMap: req.uuAppErrorMap });
-      });
-    }));
+  router.post('/decision/create', ...handlers('create', decisionCreateSchema, 'decisionCreateFailed'));
+  router.post('/decision/update', ...handlers('update', decisionUpdateSchema, 'decisionUpdateFailed'));
+  router.post('/decision/delete', ...handlers('delete', decisionDeleteSchema, 'decisionDeleteFailed'));
 }

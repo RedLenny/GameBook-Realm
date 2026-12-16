@@ -1,7 +1,6 @@
 import { Alert, AlertTitle, Box, Button } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { storyKey, storySearchListKey } from '../playthrough/queries.js';
-import { storyListKey } from '../routes/MyStories.jsx';
+import { storyKey, storyListKey, storySearchListKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
 import { useConfirm } from './ConfirmDialog.jsx';
 import { useMessages } from './Messages.jsx';
@@ -25,8 +24,19 @@ export function PublicationIssues({ issues, scenes, onSelect }) {
           return (
             <li key={JSON.stringify([code, sceneId, decisionId])}>
               {scene && (
-                <Button size="small" color="inherit" onClick={() => onSelect(scene.id)}
-                  sx={{ p: 0, minWidth: 0, mr: 1, verticalAlign: 'baseline', textTransform: 'none', textDecoration: 'underline' }}>
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={() => onSelect(scene.id)}
+                  sx={{
+                    p: 0,
+                    minWidth: 0,
+                    mr: 1,
+                    verticalAlign: 'baseline',
+                    textTransform: 'none',
+                    textDecoration: 'underline',
+                  }}
+                >
                   {scene.name}
                 </Button>
               )}
@@ -40,7 +50,34 @@ export function PublicationIssues({ issues, scenes, onSelect }) {
   );
 }
 
-export default function PublishStoryButton({ storyId, onIssues }) {
+// A scene can have a valid route to an ending but still be unreachable from the start.
+// Warn before locking the draft. The publication rules permit disconnected branches.
+function publicationDetails(scenes) {
+  const details = ['Scény a volby už pak nebude možné upravovat.'];
+  const start = scenes.find((scene) => scene.type === 'initial');
+  if (!start) return details;
+  const byId = new Map(scenes.map((scene) => [scene.id, scene]));
+  const reachable = new Set([start.id]);
+  for (const id of reachable) {
+    for (const decision of byId.get(id).decisions) {
+      if (byId.has(decision.targetSceneId)) reachable.add(decision.targetSceneId);
+    }
+  }
+  const unseen = scenes.filter((scene) => !reachable.has(scene.id));
+  if (unseen.length) {
+    const names = unseen
+      .slice(0, 4)
+      .map((scene) => '„' + scene.name + '“')
+      .join(', ');
+    details.unshift(
+      `Z úvodní scény se nelze dostat do těchto scén: ${names}${unseen.length > 4 ? '…' : '.'}`,
+      'Hráči proto nemohou navštívit všechny scény. Před publikací můžete doplnit chybějící volby.',
+    );
+  }
+  return details;
+}
+
+export default function PublishStoryButton({ storyId, scenes = [], onIssues }) {
   const { api } = useApi();
   const confirm = useConfirm();
   const messages = useMessages();
@@ -63,21 +100,30 @@ export default function PublishStoryButton({ storyId, onIssues }) {
     },
     onError: (error) => {
       if (error.code === 'publishCheckFailed' && error.details?.issueList?.length) {
+        // The check may refer to a scene that was just added or renamed in another window.
+        queryClient.invalidateQueries({ queryKey: key });
         onIssues(error.details.issueList);
         return;
       }
-      if (error.code === 'storyAlreadyPublished') queryClient.invalidateQueries({ queryKey: key });
+      if (error.code === 'storyAlreadyPublished') {
+        queryClient.invalidateQueries({ queryKey: key });
+        queryClient.invalidateQueries({ queryKey: storyListKey });
+        queryClient.invalidateQueries({ queryKey: storySearchListKey });
+      }
       messages.error(error);
     },
   });
 
   const request = async () => {
-    if (await confirm({
-      title: 'Publikovat příběh?',
-      message: 'Po publikaci si příběh budou moci zahrát ostatní hráči.',
-      details: 'Scény a volby už pak nebude možné upravovat.',
-      confirmLabel: 'Publikovat',
-    })) publish.mutate();
+    if (
+      await confirm({
+        title: 'Publikovat příběh?',
+        message: 'Po publikaci si příběh budou moci zahrát ostatní hráči.',
+        details: publicationDetails(scenes),
+        confirmLabel: 'Publikovat',
+      })
+    )
+      publish.mutate();
   };
   return (
     <Button variant="contained" disabled={publish.isPending} onClick={request}>

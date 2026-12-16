@@ -1,16 +1,17 @@
 import { escapeRegex, fromDoc, page, toObjectId } from '../../../shared/db.js';
-import { publishedStory } from '../../../shared/publishedStories.js';
+import { publishedStory, savePublishedRating } from '../../../shared/publishedStories.js';
 import { createRatingDao } from './ratingDao.js';
 
 export function createStoryIndexDao(db) {
   const index = db.collection('storyIndex');
   const ratings = createRatingDao(db);
   return {
-    ensureIndexes: () => index.createIndexes([
-      { key: { state: 1, _id: 1 } },
-      { key: { state: 1, publishedAt: -1, _id: -1 } },
-      { key: { state: 1, genre: 1, publishedAt: -1, _id: -1 } },
-    ]),
+    ensureIndexes: () =>
+      index.createIndexes([
+        { key: { state: 1, _id: 1 } },
+        { key: { state: 1, publishedAt: -1, _id: -1 } },
+        { key: { state: 1, genre: 1, publishedAt: -1, _id: -1 } },
+      ]),
     async put(story, { restore = false } = {}) {
       const { id, publishedAt, ...metadata } = publishedStory.parse(story);
       const _id = toObjectId(id);
@@ -19,7 +20,14 @@ export function createStoryIndexDao(db) {
       // must not resurrect a story whose deletion already reached Discovery.
       // The explicit seed command can restore its one fixed story ID.
       const replacement = { $literal: doc };
-      const next = restore ? replacement : { $cond: [{ $eq: ['$state', 'deleted'] }, '$$ROOT', replacement] };
+      const published = {
+        $cond: [
+          { $gt: ['$ratingCount', doc.ratingCount ?? 0] },
+          { $mergeObjects: [replacement, { ratingCount: '$ratingCount', averageRating: '$averageRating' }] },
+          replacement,
+        ],
+      };
+      const next = restore ? replacement : { $cond: [{ $eq: ['$state', 'deleted'] }, '$$ROOT', published] };
       await index.updateOne({ _id }, [{ $replaceWith: next }], { upsert: true });
     },
     async remove(id) {
@@ -46,9 +54,15 @@ export function createStoryIndexDao(db) {
       return { items: items.map((item) => ({ ...item, ...stats.get(item.id) })), total };
     },
     // Vyhledání podle názvu (Command searchStories): část názvu bez ohledu na velikost písmen, nejnovější první.
-    searchByName(query, { pageIndex = 0, pageSize = 20 } = {}) {
-      return this.listPublished({ name: query, limit: pageSize, skip: pageIndex * pageSize });
+    searchByName(query, { genre, pageIndex = 0, pageSize = 20 } = {}) {
+      return this.listPublished({ name: query, genre, limit: pageSize, skip: pageIndex * pageSize });
     },
+    async listGenres() {
+      const genres = await index.distinct('genre', { state: 'published', genre: { $type: 'string', $ne: '' } });
+      return genres.sort((a, b) => a.localeCompare(b, 'cs'));
+    },
+    updateRating: (data) => savePublishedRating(index, data),
+    getStatsForStories: (ids) => ratings.getStatsForStories(ids),
     async getRatingStats(id) {
       const exists = await index.findOne({ _id: toObjectId(id), state: 'published' }, { projection: { _id: 1 } });
       return exists ? ratings.getStats(id) : null;

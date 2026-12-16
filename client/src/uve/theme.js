@@ -8,7 +8,7 @@ export const theme = createTheme({
   palette: {
     primary: { main: '#5b3fc4', dark: '#4330a0', light: '#ece8fb' },
     secondary: { main: '#e0892c' },
-    success: { main: '#2e8b57' },
+    success: { main: '#217547' },
     info: { main: '#2f6fd6' },
     background: { default: '#f4f5f9', paper: '#ffffff' },
     divider: border,
@@ -24,21 +24,42 @@ export const theme = createTheme({
     button: { textTransform: 'none', fontWeight: 600 },
   },
   components: {
+    MuiCssBaseline: { styleOverrides: { body: { overflowWrap: 'anywhere' } } },
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: { root: { borderRadius: 8, paddingInline: 16 } },
     },
+    MuiToggleButton: { styleOverrides: { root: { color: '#53596a' } } },
     MuiPaper: { styleOverrides: { outlined: { borderColor: border } } },
     MuiAppBar: { styleOverrides: { root: { borderBottom: `1px solid ${border}` } } },
-    MuiDialog: { styleOverrides: { paper: { borderRadius: 14, border: `1px solid ${border}` } } },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          borderRadius: 14,
+          border: `1px solid ${border}`,
+          '@media (max-width: 599px)': { margin: 12, width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' },
+        },
+      },
+    },
     MuiDialogTitle: { styleOverrides: { root: { fontWeight: 700, fontSize: '1.3rem', paddingRight: 56 } } },
-    MuiDialogActions: { styleOverrides: { root: { padding: '8px 24px 20px', gap: 8 } } },
+    MuiDialogActions: { styleOverrides: { root: { padding: '8px 24px 20px', gap: 8, flexWrap: 'wrap' } } },
     MuiChip: { defaultProps: { size: 'small', variant: 'outlined' }, styleOverrides: { root: { fontWeight: 600 } } },
     MuiTableCell: {
       styleOverrides: {
-        head: { fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', backgroundColor: '#f1f2f6' },
+        head: {
+          fontWeight: 700,
+          fontSize: '0.75rem',
+          textTransform: 'uppercase',
+          letterSpacing: '0.05em',
+          backgroundColor: '#f1f2f6',
+        },
       },
     },
-    MuiAlert: { styleOverrides: { root: { borderRadius: 10 } } },
+    MuiAlert: {
+      styleOverrides: {
+        root: { borderRadius: 10, '@media (max-width: 599px)': { flexWrap: 'wrap' } },
+        message: { minWidth: 0, '@media (max-width: 599px)': { flex: '1 1 70%' } },
+      },
+    },
   },
 });

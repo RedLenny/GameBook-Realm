@@ -5,7 +5,9 @@ import PageHeader from '../components/PageHeader.jsx';
 // Temporary content of a route until its screen is built. `task` is the PBS task that fills it.
 export default function RoutePlaceholder({ title, description, task }) {
   const params = useParams();
-  const shown = Object.entries(params).filter(([key]) => key !== '*').map(([key, value]) => `${key}: ${value}`);
+  const shown = Object.entries(params)
+    .filter(([key]) => key !== '*')
+    .map(([key, value]) => `${key}: ${value}`);
   return (
     <>
       <PageHeader title={title} meta={shown} />

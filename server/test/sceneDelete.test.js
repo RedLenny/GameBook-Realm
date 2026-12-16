@@ -7,18 +7,23 @@ import { expectError, expectOk, MODERATOR, useStack } from './helpers/stack.js';
 
 // Delete Scene – testing (BE): scene/delete (Command deleteScene, US5).
 // Jan píše koncept „Ztracený důkaz“ a maže scénu „Prohlídka kuchyně“; Petr je hráč.
-// Scéna s příchozími rozhodnutími jde smazat jen s potvrzením removeIncomingDecisions
-// (varianta A, rozhodnutí týmu 5. 12. 2026).
+// Dokud do scény vedou rozhodnutí, autor ji nemůže smazat.
 const stack = useStack('sceneDelete');
 const JAN = AUTHOR_ID;
 const PETR = 'petr';
 
 const remove = (body, options) => stack.post('/api/stories/scene/delete', body, { as: JAN, ...options });
-const draft = (authorId = JAN) => stack.daos.story.stories.create({ name: 'Ztracený důkaz', genre: 'Detektivka', authorId });
-const addScene = (storyId, name, type = 'regular') => stack.daos.story.scenes.create({
-  storyId, name, content: `Text scény ${name}.`, type,
-});
-const link = (source, target, text = 'Dál') => stack.daos.story.scenes.addDecision(source.id, { text, targetSceneId: target.id });
+const draft = (authorId = JAN) =>
+  stack.daos.story.stories.create({ name: 'Ztracený důkaz', genre: 'Detektivka', authorId });
+const addScene = (storyId, name, type = 'regular') =>
+  stack.daos.story.scenes.create({
+    storyId,
+    name,
+    content: `Text scény ${name}.`,
+    type,
+  });
+const link = (source, target, text = 'Dál') =>
+  stack.daos.story.scenes.addDecision(source.id, { text, targetSceneId: target.id });
 const getScene = (id) => stack.daos.story.scenes.get(id);
 const lastAudit = (entityId) => stack.auditLog().find({ operation: 'scene/delete', entityId }).sort({ _id: -1 }).next();
 
@@ -36,13 +41,18 @@ async function cafeStory(authorId = JAN) {
   return { story, start, cafe, kitchen, ending, toCafe, startToKitchen, cafeToKitchen };
 }
 
-test('scene/delete removes an unreferenced scene of the author\'s draft and audits it', async () => {
+test("scene/delete removes an unreferenced scene of the author's draft and audits it", async () => {
   const story = await draft();
   await addScene(story.id, 'Příchod do kavárny', 'initial');
   const extra = await addScene(story.id, 'Scéna navíc');
 
   const body = await expectOk(await remove({ id: extra.id }));
-  assert.deepEqual(body, { deletedSceneId: extra.id, storyId: story.id, removedIncomingDecisionCount: 0, uuAppErrorMap: {} });
+  assert.deepEqual(body, {
+    deletedSceneId: extra.id,
+    storyId: story.id,
+    removedIncomingDecisionCount: 0,
+    uuAppErrorMap: {},
+  });
   assert.equal(await getScene(extra.id), null);
 
   const record = await lastAudit(extra.id);
@@ -63,14 +73,16 @@ test('scene/delete deletes a final scene without incoming decisions and keeps th
   assert.ok(await getScene(start.id));
 });
 
-test('scene/delete with incoming decisions requires confirmation and changes nothing without it', async () => {
+test('scene/delete with incoming decisions is blocked and changes nothing', async () => {
   const { kitchen, start, cafe, startToKitchen, cafeToKitchen } = await cafeStory();
 
   const error = await expectError(await remove({ id: kitchen.id }), 409, 'sceneHasIncomingDecisions');
   assert.equal(error.details.id, kitchen.id);
   assert.equal(error.details.incomingDecisionCount, 2);
-  assert.deepEqual(new Set(error.details.incomingDecisionList.map(({ decisionId }) => decisionId)),
-    new Set([startToKitchen.decision.id, cafeToKitchen.decision.id]));
+  assert.deepEqual(
+    new Set(error.details.incomingDecisionList.map(({ decisionId }) => decisionId)),
+    new Set([startToKitchen.decision.id, cafeToKitchen.decision.id]),
+  );
   assert.ok(error.details.incomingDecisionList.every(({ sceneId, sceneName, text }) => sceneId && sceneName && text));
 
   // Explicit false behaves the same as the default.
@@ -85,25 +97,64 @@ test('scene/delete with incoming decisions requires confirmation and changes not
   assert.deepEqual(record.detail, { incomingDecisionCount: 2, removedIncomingDecisionCount: 0 });
 });
 
-test('scene/delete with removeIncomingDecisions removes the scene and only the decisions leading to it', async () => {
-  const { story, kitchen, start, cafe, ending, toCafe } = await cafeStory();
+test('scene/delete ignores a legacy confirmation until all links are retargeted or removed', async () => {
+  const { story, kitchen, start, cafe, ending, toCafe, startToKitchen, cafeToKitchen } = await cafeStory();
+  const body = { id: kitchen.id, removeIncomingDecisions: true };
+  await expectError(await remove(body), 409, 'sceneHasIncomingDecisions');
+  assert.ok(await getScene(kitchen.id));
+  assert.equal((await getScene(start.id)).decisions.length, 2);
+  assert.equal((await getScene(cafe.id)).decisions.length, 1);
 
-  const body = await expectOk(await remove({ id: kitchen.id, removeIncomingDecisions: true }));
-  assert.deepEqual(body, {
-    deletedSceneId: kitchen.id, storyId: story.id, removedIncomingDecisionCount: 2,
-    uuAppErrorMap: { incomingDecisionsRemoved: { storyId: story.id, removedIncomingDecisionCount: 2 } },
+  const changed = await expectOk(
+    await stack.post(
+      '/api/stories/decision/update',
+      {
+        sceneId: start.id,
+        decisionId: startToKitchen.decision.id,
+        targetSceneId: ending.id,
+        text: 'Nahlásit problém',
+      },
+      { as: JAN },
+    ),
+  );
+  assert.deepEqual(changed.scene.decisions, [
+    toCafe.decision,
+    {
+      id: startToKitchen.decision.id,
+      text: 'Nahlásit problém',
+      targetSceneId: ending.id,
+    },
+  ]);
+  await expectError(await remove(body), 409, 'sceneHasIncomingDecisions');
+  const removed = await expectOk(
+    await stack.post(
+      '/api/stories/decision/delete',
+      {
+        sceneId: cafe.id,
+        decisionId: cafeToKitchen.decision.id,
+      },
+      { as: JAN },
+    ),
+  );
+  assert.deepEqual(removed.scene.decisions, []);
+  const result = await expectOk(await remove(body));
+  assert.deepEqual(result, {
+    deletedSceneId: kitchen.id,
+    storyId: story.id,
+    removedIncomingDecisionCount: 0,
+    uuAppErrorMap: {},
   });
   assert.equal(await getScene(kitchen.id), null);
-  assert.deepEqual((await getScene(start.id)).decisions.map(({ id }) => id), [toCafe.decision.id]);
-  assert.deepEqual((await getScene(cafe.id)).decisions, []);
-  assert.ok(await getScene(ending.id));
-  // No decision of the story points to the deleted scene any more.
   const all = await stack.daos.story.scenes.listByStory(story.id);
   assert.ok(all.every((scene) => scene.decisions.every(({ targetSceneId }) => targetSceneId !== kitchen.id)));
-
-  const record = await lastAudit(kitchen.id);
-  assert.equal(record.result, 'success');
-  assert.deepEqual(record.detail, { incomingDecisionCount: 2, removedIncomingDecisionCount: 2 });
+  for (const [operation, entityId] of [
+    ['decision/update', startToKitchen.decision.id],
+    ['decision/delete', cafeToKitchen.decision.id],
+  ]) {
+    const record = await stack.auditLog().findOne({ operation, entityId });
+    assert.equal(record.result, 'success');
+    assert.equal(record.storyId.toHexString(), story.id);
+  }
 });
 
 test('scene/delete with confirmation but without incoming decisions returns no warning', async () => {
@@ -118,7 +169,9 @@ test('scene/delete with confirmation but without incoming decisions returns no w
 test('scene/delete never deletes the initial scene', async () => {
   const { start } = await cafeStory();
   await expectError(await remove({ id: start.id }), 409, 'sceneIsInitial', { id: start.id });
-  await expectError(await remove({ id: start.id, removeIncomingDecisions: true }), 409, 'sceneIsInitial', { id: start.id });
+  await expectError(await remove({ id: start.id, removeIncomingDecisions: true }), 409, 'sceneIsInitial', {
+    id: start.id,
+  });
   assert.ok(await getScene(start.id));
   assert.equal((await lastAudit(start.id)).errorCode, 'sceneIsInitial');
 });
@@ -126,19 +179,28 @@ test('scene/delete never deletes the initial scene', async () => {
 test('scene/delete allows only the author: other users and Authorities get userNotAuthorized', async () => {
   const { kitchen, cafe } = await cafeStory();
   await expectError(await remove({ id: cafe.id }, { as: PETR }), 403, 'userNotAuthorized', { id: cafe.id });
-  await expectError(await remove({ id: kitchen.id, removeIncomingDecisions: true }, { as: MODERATOR }),
-    403, 'userNotAuthorized', { id: kitchen.id });
+  await expectError(
+    await remove({ id: kitchen.id, removeIncomingDecisions: true }, { as: MODERATOR }),
+    403,
+    'userNotAuthorized',
+    { id: kitchen.id },
+  );
   assert.ok(await getScene(cafe.id));
   assert.ok(await getScene(kitchen.id));
 
-  const denied = await stack.auditLog().findOne({ operation: 'scene/delete', entityId: kitchen.id, actorId: MODERATOR });
+  const denied = await stack
+    .auditLog()
+    .findOne({ operation: 'scene/delete', entityId: kitchen.id, actorId: MODERATOR });
   assert.equal(denied.result, 'denied');
   assert.deepEqual(denied.actorProfiles, ['Users', 'Authorities']);
 });
 
 test('scene/delete is not possible in a published story', async () => {
   const sceneId = seedScenes.at(-1).id;
-  await expectError(await remove({ id: sceneId }), 409, 'storyNotEditable', { storyId: seedStory.id, state: 'published' });
+  await expectError(await remove({ id: sceneId }), 409, 'storyNotEditable', {
+    storyId: seedStory.id,
+    state: 'published',
+  });
   assert.ok(await getScene(sceneId));
 });
 
@@ -156,7 +218,11 @@ test('scene/delete validates dtoIn, warns about unsupported keys and requires a 
   const missing = await expectError(await remove({}), 400, 'invalidDtoIn');
   assert.ok(missing.details.missingKeyMap.id);
   await expectError(await remove({ id: 'abc' }), 400, 'invalidDtoIn');
-  const flag = await expectError(await remove({ id: new ObjectId().toHexString(), removeIncomingDecisions: 'yes' }), 400, 'invalidDtoIn');
+  const flag = await expectError(
+    await remove({ id: new ObjectId().toHexString(), removeIncomingDecisions: 'yes' }),
+    400,
+    'invalidDtoIn',
+  );
   assert.ok(flag.details.invalidTypeKeyMap.removeIncomingDecisions);
 
   const story = await draft();
@@ -172,7 +238,11 @@ test('a concurrent decision and scene deletion cannot leave a dangling reference
   const start = await addScene(story.id, 'Začátek', 'initial');
   const ending = await addScene(story.id, 'Výsledek', 'final');
   const [addition, deletion] = await Promise.all([
-    stack.post('/api/stories/decision/create', { sceneId: start.id, targetSceneId: ending.id, text: 'Dál' }, { as: JAN }),
+    stack.post(
+      '/api/stories/decision/create',
+      { sceneId: start.id, targetSceneId: ending.id, text: 'Dál' },
+      { as: JAN },
+    ),
     remove({ id: ending.id }),
   ]);
   if (addition.status === 201) {
@@ -186,30 +256,40 @@ test('a concurrent decision and scene deletion cannot leave a dangling reference
 });
 
 test('scene/delete maps a database failure to sceneDeleteFailed and audits the error', async () => {
-  const { kitchen } = await cafeStory();
+  const { story, start } = await cafeStory();
+  const kitchen = await addScene(story.id, 'Další kuchyně');
+  const before = await getScene(start.id);
   // Story Service whose delete fails; everything else uses the real database.
   const real = stack.db('story');
   const failingScenes = new Proxy(real.collection('scenes'), {
-    get: (target, key) => (key === 'deleteOne'
-      ? async () => { throw new Error('connection reset'); }
-      : Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
+    get: (target, key) =>
+      key === 'deleteOne'
+        ? async () => {
+            throw new Error('connection reset');
+          }
+        : (Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
   });
-  const url = await stack.serve(createStoryApp({
-    db: { collection: (name) => (name === 'scenes' ? failingScenes : real.collection(name)) },
-    token: stack.token, clients: stack.clients,
-  }));
-  const res = await stack.quietly(() => fetch(url + '/api/stories/scene/delete', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-service-token': stack.token, 'x-player-id': JAN },
-    body: JSON.stringify({ id: kitchen.id, removeIncomingDecisions: true }),
-  }));
+  const url = await stack.serve(
+    createStoryApp({
+      db: { collection: (name) => (name === 'scenes' ? failingScenes : real.collection(name)) },
+      token: stack.token,
+      clients: stack.clients,
+    }),
+  );
+  const res = await stack.quietly(() =>
+    fetch(url + '/api/stories/scene/delete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-service-token': stack.token, 'x-player-id': JAN },
+      body: JSON.stringify({ id: kitchen.id, removeIncomingDecisions: true }),
+    }),
+  );
   await expectError(res, 500, 'sceneDeleteFailed', { id: kitchen.id });
   assert.ok(await getScene(kitchen.id), 'scéna zůstala, autor může smazání zopakovat');
   const record = await lastAudit(kitchen.id);
   assert.equal(record.result, 'error');
   assert.equal(record.errorCode, 'sceneDeleteFailed');
 
-  // The retry through the gateway succeeds: incoming decisions are already gone.
+  assert.deepEqual(await getScene(start.id), before);
   const retry = await expectOk(await remove({ id: kitchen.id }));
   assert.equal(retry.removedIncomingDecisionCount, 0);
 });

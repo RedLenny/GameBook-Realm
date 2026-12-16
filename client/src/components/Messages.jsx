@@ -18,12 +18,15 @@ export function MessagesProvider({ children }) {
     if (!text) return;
     setQueue((items) => [...items, { key: nextKey++, severity, text }]);
   }, []);
-  const api = useMemo(() => ({
-    success: (text) => push('success', text),
-    info: (text) => push('info', text),
-    warning: (text) => push('warning', text),
-    error: (errorOrText) => push('error', errorText(errorOrText)),
-  }), [push]);
+  const api = useMemo(
+    () => ({
+      success: (text) => push('success', text),
+      info: (text) => push('info', text),
+      warning: (text) => push('warning', text),
+      error: (errorOrText) => push('error', errorText(errorOrText)),
+    }),
+    [push],
+  );
 
   const close = (_event, reason) => {
     if (reason === 'clickaway') return;

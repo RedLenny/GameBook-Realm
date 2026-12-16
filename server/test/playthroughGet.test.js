@@ -35,14 +35,23 @@ async function service(name, factory) {
   clients[name] = createServiceClient({ name, url, token });
   return url;
 }
-const cookie = (sub) => 'gr_session=' + jwt.sign({ sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
+const cookie = (sub) =>
+  'gr_session=' +
+  jwt.sign({ sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
 const headers = (as) => ({ 'content-type': 'application/json', ...(as && { cookie: cookie(as) }) });
-const post = (path, body, as) => fetch(gateway + path, { method: 'POST', headers: headers(as), body: JSON.stringify(body) });
+const post = (path, body, as) =>
+  fetch(gateway + path, { method: 'POST', headers: headers(as), body: JSON.stringify(body) });
 const get = (id, as) => fetch(`${gateway}/api/playthroughs/get?id=${id}`, { headers: headers(as) });
 const scene = ({ id, name, content, type, decisions }) => ({
-  id, name, content, type, decisionList: decisions.map(({ id: decisionId, text }) => ({ id: decisionId, text })),
+  id,
+  name,
+  content,
+  type,
+  decisionList: decisions.map(({ id: decisionId, text }) => ({ id: decisionId, text })),
 });
 async function expectError(res, status, code) {
   assert.equal(res.status, status);
@@ -77,10 +86,15 @@ before(async () => {
   gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret } }));
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });
@@ -100,14 +114,18 @@ test('playthrough/get returns the same scene and progress as playthrough/start',
 });
 
 test('playthrough/get follows decisions and shows the final scene without decisions', async () => {
-  const { playthrough: { id } } = await start('follower');
+  const {
+    playthrough: { id },
+  } = await start('follower');
   await choose(id, s1001.decisions[0].id, 'follower');
   let body = await read(id, 'follower');
   assert.equal(body.playthrough.currentSceneId, s1002.id);
   assert.deepEqual(body.currentScene, scene(s1002));
   assert.deepEqual(body.progress, { visitedSceneCount: 2, totalSceneCount: 6, percent: 33 });
-  assert.deepEqual(body.playthrough.history.map(({ sceneId, decisionId }) => [sceneId, decisionId]),
-    [[s1001.id, s1001.decisions[0].id]]);
+  assert.deepEqual(
+    body.playthrough.history.map(({ sceneId, decisionId }) => [sceneId, decisionId]),
+    [[s1001.id, s1001.decisions[0].id]],
+  );
   assert.ok(body.playthrough.history[0].at);
 
   await choose(id, s1002.decisions[1].id, 'follower');
@@ -119,6 +137,29 @@ test('playthrough/get follows decisions and shows the final scene without decisi
   assert.deepEqual(body.currentScene.decisionList, []);
 });
 
+test('a finished playthrough reopens its ending without fetching decisions from Story', async (t) => {
+  const who = 'end-reader';
+  const {
+    playthrough: { id },
+  } = await start(who);
+  await choose(id, s1001.decisions[0].id, who);
+  await choose(id, s1002.decisions[1].id, who);
+  const completed = await choose(id, s1003.decisions[0].id, who);
+  const unavailable = t.mock.method(clients.story, 'request', async () => {
+    throw new Error('Offline');
+  });
+  const result = await read(id, who);
+  assert.deepEqual(result.currentScene, completed.currentScene);
+  assert.deepEqual(result.progress, completed.progress);
+  assert.equal(unavailable.mock.callCount(), 0);
+  await playthroughs().updateOne({ _id: new ObjectId(id) }, { $unset: { ending: '' } });
+  t.mock.method(console, 'error', () => {});
+  const legacy = await read(id, who);
+  assert.equal(legacy.playthrough.state, 'finished');
+  assert.deepEqual(legacy.currentScene.decisionList, []);
+  assert.ok(legacy.uuAppErrorMap.sceneLoadFailed);
+});
+
 test('an abandoned playthrough returns playthroughAbandoned, the new one is readable', async () => {
   const first = await start('restarter');
   const second = await start('restarter', { restart: true });
@@ -127,7 +168,9 @@ test('an abandoned playthrough returns playthroughAbandoned, the new one is read
 });
 
 test('reading does not change the playthrough and is not audited', async () => {
-  const { playthrough: { id } } = await start('quiet');
+  const {
+    playthrough: { id },
+  } = await start('quiet');
   const before = await playthroughs().findOne({ _id: new ObjectId(id) });
   await read(id, 'quiet');
   await read(id, 'quiet');
@@ -136,17 +179,23 @@ test('reading does not change the playthrough and is not audited', async () => {
 });
 
 test('playthrough/get checks the session, dtoIn and the owner', async () => {
-  const { playthrough: { id } } = await start('owner');
+  const {
+    playthrough: { id },
+  } = await start('owner');
   await expectError(await get(id, null), 401, 'NOT_AUTHENTICATED');
   await expectError(await get('abc', 'owner'), 400, 'invalidDtoIn');
   await expectError(await fetch(`${gateway}/api/playthroughs/get`, { headers: headers('owner') }), 400, 'invalidDtoIn');
   assert.deepEqual((await expectError(await get(id, 'intruder'), 403, 'userNotAuthorized')).details, { id });
   const unknown = new ObjectId().toHexString();
-  assert.deepEqual((await expectError(await get(unknown, 'owner'), 404, 'playthroughNotFound')).details, { id: unknown });
+  assert.deepEqual((await expectError(await get(unknown, 'owner'), 404, 'playthroughNotFound')).details, {
+    id: unknown,
+  });
 });
 
 test('a missing current scene or story returns storyUnavailable', async () => {
-  const { playthrough: { id } } = await start('lost');
+  const {
+    playthrough: { id },
+  } = await start('lost');
   const missingScene = new ObjectId();
   await playthroughs().updateOne({ _id: new ObjectId(id) }, { $set: { currentSceneId: missingScene } });
   const error = await expectError(await get(id, 'lost'), 404, 'storyUnavailable');
@@ -158,9 +207,13 @@ test('a missing current scene or story returns storyUnavailable', async () => {
 });
 
 test('Story Service outage maps to sceneLoadFailed', async () => {
-  const { playthrough: { id } } = await start('outage');
+  const {
+    playthrough: { id },
+  } = await start('outage');
   const deadStory = createServiceClient({ name: 'story', url: 'http://127.0.0.1:1', token, timeoutMs: 500 });
-  const gameplayUrl = await serve(createGameplayApp({ db: db('gameplay'), token, clients: { story: deadStory, audit: clients.audit } }));
+  const gameplayUrl = await serve(
+    createGameplayApp({ db: db('gameplay'), token, clients: { story: deadStory, audit: clients.audit } }),
+  );
   const original = console.error;
   console.error = () => {};
   try {
@@ -189,11 +242,18 @@ test('a Story Service that accepts the connection and never answers ends as scen
   silent.listen(0, '127.0.0.1');
   await once(silent, 'listening');
   try {
-    const { playthrough: { id } } = await start('silent');
-    // Default timeouts everywhere: gateway -> Gameplay and Gameplay -> Story both 3 s,
-    // playthrough/get gives Story Service only defaultSceneTimeoutMs of it.
-    const hangingStory = createServiceClient({ name: 'story', url: `http://127.0.0.1:${silent.address().port}`, token });
-    const gameplayUrl = await serve(createGameplayApp({ db: db('gameplay'), token, clients: { story: hangingStory, audit: clients.audit } }));
+    const {
+      playthrough: { id },
+    } = await start('silent');
+    // The scene lookup keeps its own shorter deadline even when the gateway waits longer.
+    const hangingStory = createServiceClient({
+      name: 'story',
+      url: `http://127.0.0.1:${silent.address().port}`,
+      token,
+    });
+    const gameplayUrl = await serve(
+      createGameplayApp({ db: db('gameplay'), token, clients: { story: hangingStory, audit: clients.audit } }),
+    );
     const gameplay = createServiceClient({ name: 'gameplay', url: gameplayUrl, token });
     const viaGateway = await serve(createApp({ clients: { ...clients, gameplay }, sessionConfig: { sessionSecret } }));
 
@@ -208,7 +268,7 @@ test('a Story Service that accepts the connection and never answers ends as scen
     }
     const elapsed = Date.now() - started;
     assert.ok(elapsed >= defaultSceneTimeoutMs - 50, `answered after ${elapsed} ms`);
-    assert.ok(elapsed < 3000, `answered after ${elapsed} ms, the gateway gives up at 3000 ms`);
+    assert.ok(elapsed < 3000, `scene error took ${elapsed} ms`);
   } finally {
     for (const socket of sockets) socket.destroy();
     await new Promise((resolve) => silent.close(resolve));

@@ -1,10 +1,8 @@
-import {
-  DuplicateKeyError, fromDoc, isDuplicateKey, page, toObjectId,
-} from '../../../shared/db.js';
+import { DuplicateKeyError, fromDoc, isDuplicateKey, page, toObjectId } from '../../../shared/db.js';
 
 // Rating DAO: hodnocení příběhů (kolekce `ratings`, databáze Discovery Service).
 // Jeden hráč = jedno hodnocení příběhu, hlídá to unikátní index (DuplicateKeyError).
-// Průměr se počítá z hodnocení (getStats), Story Service ho neukládá.
+// Zdrojem průměru jsou vždy uložené hlasy. Do Story putuje pouze souhrn.
 // Počet hvězd je v poli `stars` (ratingSchema). Starší záznamy měly `value`, migrate() je převede.
 function fromRatingDoc(doc) {
   if (!doc) return null;
@@ -27,10 +25,10 @@ export function createRatingDao(db) {
 
     // Idempotentní převod starších záznamů (value → stars), spouští ho `npm run db:init`.
     async migrate() {
-      const { modifiedCount } = await ratings.updateMany(
-        { value: { $exists: true } },
-        [{ $set: { stars: { $ifNull: ['$stars', '$value'] } } }, { $unset: 'value' }],
-      );
+      const { modifiedCount } = await ratings.updateMany({ value: { $exists: true } }, [
+        { $set: { stars: { $ifNull: ['$stars', '$value'] } } },
+        { $unset: 'value' },
+      ]);
       return modifiedCount;
     },
 
@@ -71,14 +69,18 @@ export function createRatingDao(db) {
       const ids = storyIds.map(toObjectId).filter(Boolean);
       const stats = new Map(storyIds.map((id) => [id, { averageRating: null, ratingCount: 0 }]));
       if (!ids.length) return stats;
-      const rows = await ratings.aggregate([
-        { $match: { storyId: { $in: ids } } },
-        { $group: {
-          _id: '$storyId',
-          averageRating: { $avg: { $ifNull: ['$stars', '$value'] } },
-          ratingCount: { $sum: 1 },
-        } },
-      ]).toArray();
+      const rows = await ratings
+        .aggregate([
+          { $match: { storyId: { $in: ids } } },
+          {
+            $group: {
+              _id: '$storyId',
+              averageRating: { $avg: { $ifNull: ['$stars', '$value'] } },
+              ratingCount: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray();
       for (const row of rows) {
         stats.set(row._id.toHexString(), {
           averageRating: Math.round(row.averageRating * 10) / 10,

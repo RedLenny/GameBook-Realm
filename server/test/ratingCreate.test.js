@@ -84,6 +84,21 @@ after(async () => {
   await mongo?.stop();
 });
 
+test('rating/getMine returns only the signed-in player’s rating across sessions and playthroughs', async () => {
+  const storyId = await story();
+  const mine = (as) => fetch(gateway + '/api/discovery/rating/getMine?storyId=' + storyId, {
+    headers: as ? { cookie: cookie(as) } : {},
+  });
+  assert.equal((await mine()).status, 401);
+  assert.equal((await (await mine('petr')).json()).stars, null);
+  assert.equal((await rate({ playthroughId: await playthrough(storyId), stars: 4 })).status, 201);
+  const saved = await mine('petr');
+  assert.equal(saved.status, 200);
+  assert.match(saved.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await saved.json(), { storyId, stars: 4, uuAppErrorMap: {} });
+  assert.equal((await (await mine('eva')).json()).stars, null);
+});
+
 test('rating/create saves the rating of a finished playthrough and returns the new average', async () => {
   const storyId = await story();
   const earlier = await playthrough(storyId, { playerId: 'eva' });

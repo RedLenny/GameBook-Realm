@@ -20,13 +20,17 @@ export const sceneUpdateSchema = z.object({
 // POST /api/stories/scene/update (přes gateway), profily Users a Authorities.
 // Scénu smí upravit jen autor příběhu (Authorities cizí obsah neupravují) a jen v konceptu.
 // Změna typu: „initial“ jen když příběh nemá jinou úvodní scénu, „final“ jen když ze scény nevede rozhodnutí.
-export function mountSceneUpdate(router, { stories, scenes, audit, token, writeStory }) {
-  router.post('/scene/update', gatewayPlayer(token), commandInput(sceneUpdateSchema, 'body'),
+export function mountSceneUpdate(router, { stories, scenes, audit, token, writeStory, touchDraft }) {
+  router.post(
+    '/scene/update',
+    gatewayPlayer(token),
+    commandInput(sceneUpdateSchema, 'body'),
     asyncHandler(async (req, res) => {
       const { id, ...patch } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorName: req.playerName,
+        actorId: playerId,
+        actorName: req.playerName,
         actorProfiles: req.playerProfiles,
         operation: OPERATION,
         entityType: 'scene',
@@ -35,12 +39,20 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
         detail: {},
       };
       const missingScene = () => new AppError(404, 'sceneNotFound', 'Vybraná scéna nebyla nalezena.', { id });
-      const initialExists = (storyId, existing) => new AppError(409, 'initialSceneAlreadyExists',
-        'Tento příběh již obsahuje úvodní scénu. Nejprve změňte typ stávající úvodní scény.',
-        { storyId, existingSceneId: existing?.id ?? null });
-      const finalHasDecisions = (decisionCount) => new AppError(409, 'finalSceneHasDecisions',
-        'Scénu nelze označit jako koncovou, protože obsahuje rozhodnutí. Nejprve odstraňte všechna její rozhodnutí.',
-        { id, decisionCount });
+      const initialExists = (storyId, existing) =>
+        new AppError(
+          409,
+          'initialSceneAlreadyExists',
+          'Tento příběh již obsahuje úvodní scénu. Nejprve změňte typ stávající úvodní scény.',
+          { storyId, existingSceneId: existing?.id ?? null },
+        );
+      const finalHasDecisions = (decisionCount) =>
+        new AppError(
+          409,
+          'finalSceneHasDecisions',
+          'Scénu nelze označit jako koncovou, protože obsahuje rozhodnutí. Nejprve odstraňte všechna její rozhodnutí.',
+          { id, decisionCount },
+        );
 
       let updated;
       try {
@@ -62,8 +74,10 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
             throw new AppError(403, 'userNotAuthorized', 'Uživatel nemá oprávnění upravit tuto scénu.', { id });
           }
           if (story.state !== 'draft') {
-            throw new AppError(409, 'storyNotEditable',
-              'Scény publikovaného příběhu nelze upravovat.', { storyId, state: story.state });
+            throw new AppError(409, 'storyNotEditable', 'Scény publikovaného příběhu nelze upravovat.', {
+              storyId,
+              state: story.state,
+            });
           }
 
           if (patch.type === 'initial' && current.type !== 'initial') {
@@ -76,7 +90,10 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
 
           try {
             const result = await scenes.update(id, patch);
-            if (result) return result;
+            if (result) {
+              await touchDraft(req, storyId);
+              return result;
+            }
           } catch (error) {
             // Souběžná změna na úvodní scénu zastaví unikátní index.
             if (error instanceof DuplicateKeyError) {
@@ -93,16 +110,24 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
         let failure = error;
         if (!(error instanceof AppError)) {
           console.error({ requestId, operation: OPERATION, error: error.message });
-          failure = new AppError(500, 'sceneUpdateFailed', 'Scénu se nepodařilo upravit. Zkuste to prosím znovu.', { id });
+          failure = new AppError(500, 'sceneUpdateFailed', 'Scénu se nepodařilo upravit. Zkuste to prosím znovu.', {
+            id,
+          });
         }
         // Zamítnutý (denied) i neúspěšný (error) pokus se zapíše do audit logu a vrátí chybu.
-        await audit.tryCreate({
-          ...record, result: failure.status < 500 ? 'denied' : 'error', errorCode: failure.code,
-        }, { requestId });
+        await audit.tryCreate(
+          {
+            ...record,
+            result: failure.status < 500 ? 'denied' : 'error',
+            errorCode: failure.code,
+          },
+          { requestId },
+        );
         throw failure;
       }
 
       await audit.tryCreate({ ...record, result: 'success' }, { requestId });
       res.json({ scene: updated, uuAppErrorMap: req.uuAppErrorMap });
-    }));
+    }),
+  );
 }

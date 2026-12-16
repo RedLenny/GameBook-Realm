@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 
 // Shared components in a DOM (jsdom): auth guard, loading, errors, confirm dialog and messages.
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -31,14 +29,7 @@ const petr = { id: '100000000000000000002', name: 'Petr', email: 'petr@example.c
 const hana = { ...petr, name: 'Hana', profileList: ['Users', 'Authorities'] };
 
 before(async () => {
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    plugins: [react()],
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   const load = (path) => vite.ssrLoadModule(path);
   ({ default: React, act } = await import('react'));
   ({ createRoot } = await import('react-dom/client'));
@@ -116,10 +107,10 @@ test('auth guard sends a signed-out user to login with the address to return to'
 });
 
 test('auth guard lets a signed-in user through and checks the Authorities profile', async () => {
-  let memory = await mountApp('/my/stories', { user: petr });
+  await mountApp('/my/stories', { user: petr });
   assert.match(text(), /Moje příběhy/);
 
-  memory = await mountApp('/audit', { user: petr });
+  const memory = await mountApp('/audit', { user: petr });
   assert.match(text(), /Pro tuto stránku nemáte oprávnění/);
   assert.equal(document.querySelector('h1'), null);
   assert.equal(memory.state.location.pathname, '/audit');

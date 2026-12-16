@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 
 // Continue Playthrough FE in a DOM (jsdom): list of playthroughs in progress, resumed scene, decisions, errors A1–A6.
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -33,14 +31,7 @@ const petr = {
 };
 
 before(async () => {
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    plugins: [react()],
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   const load = (path) => vite.ssrLoadModule(path);
   ({ default: React, act } = await import('react'));
   ({ createRoot } = await import('react-dom/client'));
@@ -194,6 +185,28 @@ test('after the start the playthrough screen shows the kept scene at once, witho
   });
   await settle(() => sceneName() === 'Prohlídka kuchyně');
   assert.doesNotMatch(text(), /Pokračujete od naposledy uloženého postupu/);
+  assert.equal(gets, 1, 'cached playthrough is refreshed once');
+});
+
+test('a late refresh of a cached playthrough cannot undo a saved choice', async () => {
+  const refresh = Promise.withResolvers();
+  const key = playthrough.playthroughKey('run-1');
+  const api = {
+    ...mockApi,
+    playthroughList: async () => ({ itemList: [] }),
+    playthroughGet: () => refresh.promise,
+    playthroughChooseDecision: async () => run('inProgress', fridge),
+  };
+  const { memory, queryClient } = await mountApp('/my/playthroughs', { user: petr, api });
+  queryClient.setQueryData(key, run());
+  await act(async () => memory.navigate('/play/run-1'));
+  await settle(() => sceneName() === kitchen.name && queryClient.isFetching({ queryKey: key }) === 1);
+  await press(decisionButtons()[0]);
+  await settle(() => sceneName() === fridge.name);
+  await act(async () => refresh.resolve(run()));
+  await settle(() => queryClient.isFetching({ queryKey: key }) === 0);
+  assert.equal(queryClient.getQueryData(key).currentScene.id, fridge.id);
+  assert.equal(sceneName(), fridge.name);
 });
 
 test('loading errors use the messages of the BUC (A2, A4, A5)', async () => {
@@ -269,6 +282,7 @@ test('a finished playthrough sends the selected stars and handles a previously s
   const api = {
     ...mockApi,
     storyGet: async () => ({ story: { authorId: 'another-author' } }),
+    ratingGetMine: async () => ({ storyId: 'story-1', stars: null }),
     playthroughGet: async () => run('finished', ending),
     ratingCreate: async (vote) => { votes.push(vote); return {}; },
   };
@@ -288,6 +302,30 @@ test('a finished playthrough sends the selected stars and handles a previously s
   await click('Odeslat hodnocení');
   await settle(() => /Tento příběh jste už ohodnotili/.test(text()));
   assert.equal(buttons('Odeslat hodnocení').length, 0);
+});
+
+test('a fresh session looks up the player’s vote before offering the rating form and retries a failed lookup', async () => {
+  let attempts = 0;
+  const api = {
+    ...mockApi,
+    storyGet: async () => ({ story: { authorId: 'jan' } }),
+    playthroughGet: async () => run('finished', ending),
+    ratingGetMine: async (storyId) => {
+      attempts++;
+      if (attempts === 1) throw apiError(400, 'invalidDtoIn');
+      return { storyId, stars: 4 };
+    },
+  };
+  await mountApp('/play/run-1', { user: petr, api });
+  await settle(() => /Hodnocení se nepodařilo načíst/.test(text()));
+  assert.equal(buttons('Odeslat hodnocení').length, 0);
+  await click('Zkusit znovu');
+  await settle(() => /Tento příběh jste už ohodnotili/.test(text()));
+  assert.equal(buttons('Odeslat hodnocení').length, 0);
+  await mountApp('/play/run-1', { user: petr, api: { ...api, storyGet: async () => ({ story: { authorId: petr.id } }) } });
+  await settle(() => /Konec příběhu/.test(text()));
+  assert.equal(buttons('Odeslat hodnocení').length, 0);
+  assert.equal(attempts, 2, 'the author cannot rate their own story');
 });
 
 test('formatLastPlayed says today, yesterday or the date', () => {

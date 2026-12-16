@@ -1,3 +1,5 @@
+import { MongoNetworkError, MongoServerSelectionError, MongoTopologyClosedError } from 'mongodb';
+
 export class AppError extends Error {
   constructor(status, code, message, details) {
     super(message);
@@ -9,7 +11,9 @@ export class AppError extends Error {
 }
 
 export const asyncHandler = (handler) => (req, res, next) =>
-  Promise.resolve().then(() => handler(req, res, next)).catch(next);
+  Promise.resolve()
+    .then(() => handler(req, res, next))
+    .catch(next);
 
 export function notFound(_req, _res, next) {
   next(new AppError(404, 'NOT_FOUND', 'Nenalezeno'));
@@ -32,6 +36,13 @@ export function errorHandler(err, req, res, next) {
       error = new AppError(...parserError);
     } else if (err instanceof URIError) {
       error = new AppError(400, 'INVALID_URL', 'Neplatná URL');
+    } else if (
+      err instanceof MongoServerSelectionError ||
+      err instanceof MongoTopologyClosedError ||
+      err instanceof MongoNetworkError
+    ) {
+      console.warn({ requestId: req.requestId, error: err.name });
+      error = new AppError(503, 'DATABASE_UNAVAILABLE', 'Databáze je dočasně nedostupná.');
     } else {
       console.error({ requestId: req.requestId, error: err });
       error = new AppError(500, 'INTERNAL_ERROR', 'Interní chyba serveru');

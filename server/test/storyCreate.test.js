@@ -28,9 +28,13 @@ async function service(name, factory, options = {}) {
   clients[name] = createServiceClient({ name, url, token });
   return url;
 }
-const cookie = (sub) => 'gr_session=' + jwt.sign({ sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
+const cookie = (sub) =>
+  'gr_session=' +
+  jwt.sign({ sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
 function create(body, { as = 'jan', url = gateway } = {}) {
   return fetch(url + '/api/stories/story/create', {
     method: 'POST',
@@ -45,13 +49,20 @@ before(async () => {
   client = await new MongoClient(mongo.getUri()).connect();
   await service('audit', createAuditApp);
   storyUrl = await service('story', createStoryApp);
-  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }));
+  gateway = await serve(
+    createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }),
+  );
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });
@@ -106,9 +117,9 @@ test('story/create rejects invalid dtoIn without storing anything', async () => 
   const cases = [
     [{}, 'missingKeyMap', 'name'],
     [{ name: '   ' }, 'invalidValueKeyMap', 'name'],
-    [{ name: 'x'.repeat(121) }, 'invalidValueKeyMap', 'name'],
+    [{ name: 'x'.repeat(101) }, 'invalidValueKeyMap', 'name'],
     [{ name: 42 }, 'invalidTypeKeyMap', 'name'],
-    [{ name: 'Ztracený důkaz', description: 'x'.repeat(2001) }, 'invalidValueKeyMap', 'description'],
+    [{ name: 'Ztracený důkaz', description: 'x'.repeat(1001) }, 'invalidValueKeyMap', 'description'],
     [{ name: 'Ztracený důkaz', genre: 'x'.repeat(51) }, 'invalidValueKeyMap', 'genre'],
   ];
   for (const [body, map, key] of cases) {
@@ -164,11 +175,11 @@ test('story/create reports storyCreateFailed and audits the error when the datab
 // ---------- Sprint 2 testing: limits, visibility and profiles ----------
 
 test('story/create accepts values exactly at the limits and an explicit null genre', async () => {
-  const res = await create({ name: 'N'.repeat(120), description: 'D'.repeat(2000), genre: 'G'.repeat(50) });
+  const res = await create({ name: 'N'.repeat(100), description: 'D'.repeat(1000), genre: 'G'.repeat(50) });
   assert.equal(res.status, 201);
   const { story } = await res.json();
-  assert.equal(story.name.length, 120);
-  assert.equal(story.description.length, 2000);
+  assert.equal(story.name.length, 100);
+  assert.equal(story.description.length, 1000);
   assert.equal(story.genre.length, 50);
 
   const noGenre = await (await create({ name: 'Bez žánru', description: '   ', genre: null })).json();
@@ -176,7 +187,7 @@ test('story/create accepts values exactly at the limits and an explicit null gen
   assert.equal(noGenre.story.description, '');
 });
 
-test('a new draft is visible to its author and Authorities only, and appears in the author\'s list', async () => {
+test("a new draft is visible to its author and Authorities only, and appears in the author's list", async () => {
   const { story } = await (await create({ name: 'Ztracený důkaz – koncept' })).json();
   const read = (as) => fetch(`${gateway}/api/stories/story/get?id=${story.id}`, { headers: { cookie: cookie(as) } });
   const own = await read('jan');

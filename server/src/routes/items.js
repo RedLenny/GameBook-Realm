@@ -20,11 +20,15 @@ export default function createItemsRouter(store) {
     res.json(store.list());
   });
 
-  router.post('/', validateDtoIn(createSchema, {
-    message: `Pole "name" musí být text o délce 1 až ${MAX_NAME_LENGTH} znaků`,
-  }), (req, res) => {
-    res.status(201).json(store.add(req.dtoIn.body.name));
-  });
+  router.post(
+    '/',
+    validateDtoIn(createSchema, {
+      message: `Pole "name" musí být text o délce 1 až ${MAX_NAME_LENGTH} znaků`,
+    }),
+    (req, res) => {
+      res.status(201).json(store.add(req.dtoIn.body.name));
+    },
+  );
 
   router.delete('/:id', validateDtoIn(deleteSchema, { message: 'Neplatné id' }), (req, res) => {
     if (!store.remove(req.dtoIn.params.id)) {

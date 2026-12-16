@@ -24,7 +24,7 @@ Každý request má test na očekávaný stavový kód. Requesty se řetězí: A
 
 ## Opakované spuštění
 
-Hráčská část počítá s tím, že Petr ještě seed příběh nehrál ani nehodnotil. `npm run db:seed` stávající data nemaže, takže před dalším během smaž databáze `gamebook_*` (např. v mongo-express na http://localhost:8081 nebo přes `mongosh`) a pak pusť `npm run db:seed`. Autorská část jde pouštět opakovaně, vždy vytvoří nový příběh.
+Hráčská část počítá s tím, že Petr ještě seed příběh nehrál ani nehodnotil. `npm run db:seed` stávající data nemaže. Pro další běh nastav v lokálním prostředí nový `MONGODB_DB_PREFIX`, spusť `npm run db:seed` a restartuj služby se stejným prefixem. Autorská část jde pouštět opakovaně, vždy vytvoří nový příběh.
 
 ## Známé potíže
 

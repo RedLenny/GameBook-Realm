@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 
 // Audit log route (Authorities) in a DOM (jsdom): audit/list with filter and paging in the URL, row detail,
 // empty and error states; the mock audit/list (validation, 403, records written by mock commands);
@@ -42,14 +40,7 @@ const JAN = '100000000000000000001';
 const STORY = '6720a1f0c2b5a1d3e4f50001';
 
 before(async () => {
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    plugins: [react()],
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   const load = (path) => vite.ssrLoadModule(path);
   ({ default: React, act } = await import('react'));
   ({ createRoot } = await import('react-dom/client'));

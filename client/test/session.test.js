@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 
 // Login page and session handling in a DOM (jsdom): error codes A1–A4, returnTo, 401, return after Google login.
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -33,14 +31,7 @@ const petr = {
 };
 
 before(async () => {
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    plugins: [react()],
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   const load = (path) => vite.ssrLoadModule(path);
   ({ default: React, act } = await import('react'));
   ({ createRoot } = await import('react-dom/client'));

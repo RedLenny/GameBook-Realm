@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, MenuItem, Stack, TextField } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { sceneLimits } from '../api/limits.js';
+import { storyKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
+import FormDialog from './FormDialog.jsx';
 import { useMessages } from './Messages.jsx';
+import { invalidFields, savedScene, useCreationKey } from './authoring.js';
 
-// Limits and types as in the backend (server/src/services/limits.js).
-export const sceneLimits = Object.freeze({ maxNameLength: 120, maxContentLength: 10000 });
+export { sceneLimits };
 export const sceneTypeLabels = Object.freeze({ initial: 'Úvodní', regular: 'Běžná', final: 'Koncová' });
 
 const empty = { name: '', content: '', type: 'regular' };
@@ -15,10 +18,12 @@ const empty = { name: '', content: '', type: 'regular' };
 export function validateScene({ name, content, type }) {
   const errors = {};
   if (!name.trim()) errors.name = 'Zadejte název scény.';
-  else if (name.trim().length > sceneLimits.maxNameLength) errors.name = `Název může mít nejvýše ${sceneLimits.maxNameLength} znaků.`;
+  else if (name.trim().length > sceneLimits.maxNameLength)
+    errors.name = `Název může mít nejvýše ${sceneLimits.maxNameLength} znaků.`;
   if (!content.trim()) errors.content = 'Zadejte text scény.';
-  else if (content.length > sceneLimits.maxContentLength) errors.content = `Text může mít nejvýše ${sceneLimits.maxContentLength} znaků.`;
-  if (!(type in sceneTypeLabels)) errors.type = 'Vyberte typ scény.';
+  else if (content.length > sceneLimits.maxContentLength)
+    errors.content = `Text může mít nejvýše ${sceneLimits.maxContentLength} znaků.`;
+  if (!Object.hasOwn(sceneTypeLabels, type)) errors.type = 'Vyberte typ scény.';
   return errors;
 }
 
@@ -28,12 +33,8 @@ const FIELD_OF_CODE = { initialSceneAlreadyExists: 'type', finalSceneHasDecision
 
 function splitServerError(error) {
   const code = error?.code;
-  if (code === 'invalidDtoIn' && Array.isArray(error.details?.fields)) {
-    const fields = Object.fromEntries(error.details.fields
-      .filter((field) => ['name', 'content', 'type'].includes(field))
-      .map((field) => [field, 'Hodnota není platná.']));
-    if (Object.keys(fields).length) return { fields, general: null };
-  }
+  const fields = invalidFields(error, ['name', 'content', 'type']);
+  if (Object.keys(fields).length) return { fields, general: null };
   if (FIELD_OF_CODE[code]) return { fields: { [FIELD_OF_CODE[code]]: error.message }, general: null };
   return { fields: {}, general: error };
 }
@@ -44,15 +45,19 @@ function splitServerError(error) {
  *   <SceneForm scene={{ storyId }} onSaved={...} />                                           new  → scene/create
  * A scene without `id` is a new one. readOnly (published story) shows the scene without the buttons.
  * After saving it shows a message, refreshes the cached story (query key ['story', ...]) and calls onSaved(scene).
- * Deleting a scene (scene/delete) is not part of this form yet.
+ * The editor opens the form in a dialog for creation and inline for editing.
  */
-export default function SceneForm({ scene, readOnly = false, onSaved, onCancel }) {
+export default function SceneForm({ scene, readOnly = false, dialog = false, hasInitial = false, onSaved, onCancel }) {
   const { api } = useApi();
   const messages = useMessages();
   const queryClient = useQueryClient();
+  const creationKey = useCreationKey();
   const editing = Boolean(scene?.id);
 
-  const valuesOf = (source) => (source?.id ? { name: source.name, content: source.content, type: source.type } : empty);
+  const valuesOf = (source) =>
+    source?.id
+      ? { name: source.name, content: source.content, type: source.type }
+      : { ...empty, type: source?.type ?? empty.type };
   const [values, setValues] = useState(() => valuesOf(scene));
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
@@ -65,27 +70,36 @@ export default function SceneForm({ scene, readOnly = false, onSaved, onCancel }
   }, [scene?.id, scene?.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
-    mutationFn: (input) => (editing
-      ? api.sceneUpdate({ id: scene.id, ...input })
-      : api.sceneCreate({ storyId: scene?.storyId, ...input })),
+    mutationFn: (input) =>
+      editing
+        ? api.sceneUpdate({ id: scene.id, ...input })
+        : api.sceneCreate({ storyId: scene?.storyId, ...input }, creationKey(input)),
     onSuccess: async (result) => {
       setServerError(null);
       setErrors({});
       messages.success(editing ? 'Scéna byla uložena.' : 'Scéna byla vytvořena.');
       if (!editing) setValues(empty);
-      // Wait for the refreshed story, so a screen that closes the form on onSaved shows the saved scene, not the old one.
-      await queryClient.invalidateQueries({ queryKey: ['story'] });
+      await savedScene(queryClient, result.scene);
       onSaved?.(result.scene);
     },
     onError: (error) => {
+      if (
+        onCancel &&
+        ['userNotAuthorized', 'storyNotEditable', 'storyNotFound', 'sceneNotFound'].includes(error.code)
+      ) {
+        messages.warning(error.message);
+        queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
+        onCancel();
+        return;
+      }
       const { fields, general } = splitServerError(error);
       setErrors(fields);
       setServerError(general);
     },
   });
 
-  const changed = !editing
-    || values.name.trim() !== scene.name || values.content !== scene.content || values.type !== scene.type;
+  const changed =
+    !editing || values.name.trim() !== scene.name || values.content !== scene.content || values.type !== scene.type;
   const busy = save.isPending;
 
   const change = (field) => (event) => {
@@ -104,33 +118,63 @@ export default function SceneForm({ scene, readOnly = false, onSaved, onCancel }
     save.mutate({ name: values.name.trim(), content: values.content, type: values.type });
   };
 
-  return (
+  const form = (
     <Box component="form" noValidate onSubmit={submit} aria-label={editing ? 'Úprava scény' : 'Nová scéna'}>
-      <Stack spacing={2.5}>
+      <Stack spacing={2.5} sx={{ pt: dialog ? 1 : 0 }}>
         <TextField
-          label="Název scény" value={values.name} onChange={change('name')} required fullWidth
-          disabled={readOnly || busy} error={Boolean(errors.name)}
+          label="Název scény"
+          value={values.name}
+          onChange={change('name')}
+          required
+          fullWidth
+          autoFocus={dialog}
+          disabled={readOnly || busy}
+          error={Boolean(errors.name)}
           helperText={errors.name ?? `${values.name.length} / ${sceneLimits.maxNameLength}`}
         />
         <TextField
-          select label="Typ scény" value={values.type} onChange={change('type')} required fullWidth
-          disabled={readOnly || busy} error={Boolean(errors.type)}
+          select
+          label="Typ scény"
+          value={values.type}
+          onChange={change('type')}
+          required
+          fullWidth
+          disabled={readOnly || busy}
+          error={Boolean(errors.type)}
           helperText={errors.type ?? 'Příběh může mít jen jednu úvodní scénu; koncová scéna nemá rozhodnutí.'}
         >
-          {Object.entries(sceneTypeLabels).map(([type, label]) => <MenuItem key={type} value={type}>{label}</MenuItem>)}
+          {Object.entries(sceneTypeLabels).map(([type, label]) => (
+            <MenuItem key={type} value={type} disabled={!editing && hasInitial && type === 'initial'}>
+              {label}
+            </MenuItem>
+          ))}
         </TextField>
         <TextField
-          label="Text scény" value={values.content} onChange={change('content')} required fullWidth multiline minRows={6}
-          disabled={readOnly || busy} error={Boolean(errors.content)}
+          label="Text scény"
+          value={values.content}
+          onChange={change('content')}
+          required
+          fullWidth
+          multiline
+          minRows={6}
+          maxRows={dialog ? 9 : 16}
+          disabled={readOnly || busy}
+          error={Boolean(errors.content)}
           helperText={errors.content ?? `${values.content.length} / ${sceneLimits.maxContentLength}`}
         />
         {readOnly && <Alert severity="info">Scény publikovaného příběhu nelze upravovat.</Alert>}
         {serverError && <ErrorMessage error={serverError} />}
         {!readOnly && (
-          <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-            {onCancel && <Button variant="outlined" color="inherit" onClick={onCancel} disabled={busy}>Zrušit</Button>}
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            {onCancel && (
+              <Button variant="outlined" color="inherit" onClick={onCancel} disabled={busy}>
+                Zrušit
+              </Button>
+            )}
             <Button
-              type="submit" variant="contained" disabled={busy || !changed}
+              type="submit"
+              variant="contained"
+              disabled={busy || !changed}
               startIcon={busy ? <CircularProgress size={16} color="inherit" /> : null}
             >
               {editing ? 'Uložit scénu' : 'Vytvořit scénu'}
@@ -139,5 +183,12 @@ export default function SceneForm({ scene, readOnly = false, onSaved, onCancel }
         )}
       </Stack>
     </Box>
+  );
+  return dialog ? (
+    <FormDialog title="Přidat scénu" busy={busy} onCancel={onCancel}>
+      {form}
+    </FormDialog>
+  ) : (
+    form
   );
 }

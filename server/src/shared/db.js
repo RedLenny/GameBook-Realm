@@ -1,5 +1,5 @@
 import { MongoClient, ObjectId } from 'mongodb';
-import { mongoDbPrefix, mongoUri } from '../config.js';
+import { mongoDbPrefix, mongoUri, serviceTimeoutMs } from '../config.js';
 
 // Připojení k MongoDB. Každá služba dostane vlastní databázi (`gamebook_story`, `gamebook_gameplay`…),
 // takže si svá data drží sama, jak počítá architektura.
@@ -16,11 +16,24 @@ export async function connectDatabase({ uri = mongoUri, dbName, client: existing
 
 export const serviceDbName = (service, prefix = mongoDbPrefix) => `${prefix}_${service}`;
 
-// The driver opens a connection on the first database operation. The existing
-// health endpoints can still start before MongoDB is available.
+// Leave a third of the HTTP timeout for the query and the response after selecting a primary.
 export function serviceDatabase(service) {
-  const client = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 2000 });
+  const timeout = Math.max(1, Math.floor((serviceTimeoutMs * 2) / 3));
+  const client = new MongoClient(mongoUri, { serverSelectionTimeoutMS: timeout, connectTimeoutMS: timeout });
   return client.db(serviceDbName(service));
+}
+
+// Atlas a lokální replica set podporují transakce. Samostatný MongoDB server
+// používá náhradní postup. Po chybě transakce ji nikdy neopakujeme bez session.
+const transactionSupport = new WeakMap();
+export async function writeTogether(db, write, standalone) {
+  if (!db.client?.withSession) return standalone();
+  if (!transactionSupport.has(db.client)) {
+    const hello = await db.command({ hello: 1 });
+    transactionSupport.set(db.client, Boolean(hello.setName || hello.msg === 'isdbgrid'));
+  }
+  if (!transactionSupport.get(db.client)) return standalone();
+  return db.client.withSession((session) => session.withTransaction(() => write(session)));
 }
 
 export class DuplicateKeyError extends Error {

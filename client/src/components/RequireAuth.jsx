@@ -29,8 +29,12 @@ export default function RequireAuth({ profile, children }) {
   if (profile && !hasProfile(profile)) {
     return (
       <Box>
-        <Alert severity="warning" sx={{ mb: 2 }}>Pro tuto stránku nemáte oprávnění.</Alert>
-        <Button variant="contained" component={Link} to={paths.storyLibrary}>Do katalogu příběhů</Button>
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Pro tuto stránku nemáte oprávnění.
+        </Alert>
+        <Button variant="contained" component={Link} to={paths.storyLibrary}>
+          Do katalogu příběhů
+        </Button>
       </Box>
     );
   }

@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 
 // Start Playthrough FE in a DOM (jsdom): story detail, start, initial scene, in-progress dialog and errors A1–A5.
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -33,14 +31,7 @@ const petr = {
 };
 
 before(async () => {
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    plugins: [react()],
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   const load = (path) => vite.ssrLoadModule(path);
   ({ default: React, act } = await import('react'));
   ({ createRoot } = await import('react-dom/client'));
@@ -152,6 +143,35 @@ test('story detail shows the story and "Začít hrát" starts the playthrough at
   await settle(() => where(app) === `/play/${playthroughId}`);
   const saved = app.queryClient.getQueryData(playthrough.playthroughKey(playthroughId));
   assert.ok(saved.currentScene.name, 'chosen scene kept for the playthrough screen');
+});
+
+test('retrying a first choice after a lost response loads the saved scene without advancing twice', async () => {
+  const choices = [];
+  let saved;
+  const startApi = api({
+    playthroughStart: (input) => mockApi.playthroughStart({ ...input, restart: true }),
+    playthroughChooseDecision: async (input) => {
+      choices.push(input);
+      if (choices.length === 1) {
+        saved = await mockApi.playthroughChooseDecision(input);
+        throw apiError(0, 'NETWORK_ERROR');
+      }
+      return mockApi.playthroughChooseDecision(input);
+    },
+  });
+  const app = await mountApp(`/stories/${STORY}`, { user: petr, api: startApi });
+  await settle(() => buttons('Začít hrát').length === 1);
+  await click('Začít hrát');
+  await settle(() => sceneCards().length === 1);
+  await click('Objednat si kávu');
+  await settle(() => buttons('Zkusit znovu').length === 1);
+  assert.match(text(), /Příchod do kavárny/);
+  await click('Zkusit znovu');
+  await settle(() => where(app) === `/play/${saved.playthrough.id}` && text().includes(saved.currentScene.name));
+  assert.deepEqual(choices, [choices[0], choices[0]]);
+  const current = app.queryClient.getQueryData(playthrough.playthroughKey(saved.playthrough.id));
+  assert.equal(current.playthrough.history.length, 1);
+  assert.equal(current.currentScene.id, saved.currentScene.id);
 });
 
 test('a story already in progress offers "Pokračovat" or "Začít znovu"', async () => {

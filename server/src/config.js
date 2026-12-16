@@ -1,7 +1,6 @@
-import { config } from 'dotenv';
-import { fileURLToPath } from 'node:url';
+import { loadEnvironment } from './environment.js';
 
-config({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true });
+export const environmentSource = loadEnvironment();
 
 function integer(name, fallback, max = 65535) {
   const value = process.env[name] ?? String(fallback);
@@ -13,8 +12,9 @@ function integer(name, fallback, max = 65535) {
 
 export const port = integer('PORT', 3001);
 export const gatewayHost = process.env.HOST || '127.0.0.1';
+export const serveClient = process.env.SERVE_CLIENT === 'true';
 export const serviceHost = process.env.SERVICE_HOST || '127.0.0.1';
-export const serviceTimeoutMs = integer('SERVICE_TIMEOUT_MS', 3000, 120000);
+export const serviceTimeoutMs = integer('SERVICE_TIMEOUT_MS', 7500, 120000);
 export const serviceToken = process.env.INTERNAL_SERVICE_TOKEN || '';
 
 function service(name, defaultPort) {
@@ -22,8 +22,14 @@ function service(name, defaultPort) {
   const servicePort = integer(`${prefix}_PORT`, defaultPort);
   const url = process.env[`${prefix}_SERVICE_URL`] || `http://127.0.0.1:${servicePort}`;
   const parsed = new URL(url);
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password
-      || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+  if (
+    !['http:', 'https:'].includes(parsed.protocol) ||
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash
+  ) {
     throw new Error(`${prefix}_SERVICE_URL must be an HTTP(S) origin`);
   }
   return { name, port: servicePort, url: parsed.origin };
@@ -43,7 +49,7 @@ if (!/^[A-Za-z0-9_-]{1,40}$/.test(mongoDbPrefix)) {
   throw new Error('MONGODB_DB_PREFIX may contain only letters, digits, "_" and "-"');
 }
 
-export const corsOrigins =(process.env.CORS_ORIGIN || 'http://localhost:5173')
+export const corsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
@@ -60,15 +66,24 @@ export const googleAuth = {
 
 // Authorities profile (e.g. reading the audit log): accounts from AUTHORITIES, e-mails or Google sub
 // separated by commas. Every signed-in user has the Users profile. See gateway/session.js.
-export function parseAuthorities(value = '') {
+export function parseAuthorities(value = '', emailList = '') {
   const emails = new Set();
   const subjects = new Set();
-  for (const entry of value.split(',').map((item) => item.trim()).filter(Boolean)) {
-    if (/^[^\s@,]+@[^\s@,]+$/.test(entry)) emails.add(entry.toLowerCase());
-    else if (/^[a-zA-Z0-9_-]{1,200}$/.test(entry)) subjects.add(entry);
-    else throw new Error(`AUTHORITIES contains an invalid entry: ${entry}`);
+  for (const [source, list] of [
+    ['AUTHORITIES', value],
+    ['AUTHORITIES_EMAILS', emailList],
+  ]) {
+    for (const entry of list
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      if (/^[^\s@,]+@[^\s@,]+$/.test(entry)) emails.add(entry.toLowerCase());
+      else if (source === 'AUTHORITIES' && /^[a-zA-Z0-9_-]{1,200}$/.test(entry)) subjects.add(entry);
+      else throw new Error(`${source} contains an invalid entry`);
+    }
   }
   return { emails, subjects };
 }
 
-export const authorities = parseAuthorities(process.env.AUTHORITIES);
+// Starší konfigurace používá AUTHORITIES, Application Model uvádí AUTHORITIES_EMAILS.
+export const authorities = parseAuthorities(process.env.AUTHORITIES, process.env.AUTHORITIES_EMAILS);

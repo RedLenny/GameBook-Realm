@@ -8,9 +8,15 @@ export default function RouteError() {
   console.error(error);
   return (
     <Box sx={{ p: 4 }}>
-      <Typography variant="h1" gutterBottom>Něco se pokazilo</Typography>
-      <Typography color="text.secondary" sx={{ mb: 2 }}>Stránku se nepodařilo zobrazit. Zkuste to prosím znovu.</Typography>
-      <Button variant="contained" component={Link} to={paths.storyLibrary} reloadDocument>Zpět do aplikace</Button>
+      <Typography variant="h1" gutterBottom>
+        Něco se pokazilo
+      </Typography>
+      <Typography color="text.secondary" sx={{ mb: 2 }}>
+        Stránku se nepodařilo zobrazit. Zkuste to prosím znovu.
+      </Typography>
+      <Button variant="contained" component={Link} to={paths.storyLibrary} reloadDocument>
+        Zpět do aplikace
+      </Button>
     </Box>
   );
 }

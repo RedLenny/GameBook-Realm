@@ -6,7 +6,10 @@ export function createUsersStore() {
     async findOrCreate({ googleSub, email, name }) {
       const existing = bySubject.get(googleSub);
       const user = {
-        id: googleSub, googleSub, email, name,
+        id: googleSub,
+        googleSub,
+        email,
+        name,
         createdAt: existing?.createdAt ?? new Date().toISOString(),
       };
       bySubject.set(googleSub, user);

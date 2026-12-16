@@ -1,16 +1,20 @@
 import { z } from 'zod';
 import { AppError } from './errors.js';
 
-export const objectIdInput = z.string().regex(/^[\da-f]{24}$/i).toLowerCase();
+export const objectIdInput = z
+  .string()
+  .regex(/^[\da-f]{24}$/i)
+  .toLowerCase();
 
-const queryInteger = (min, max) => z.string().regex(/^\d+$/)
-  .transform(Number).pipe(z.number().int().min(min).max(max));
+export const queryInteger = (min, max) =>
+  z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(min).max(max));
 
 // Stránkování v query stringu s výchozí velikostí stránky podle příkazu.
-export const pagingInput = (defaultPageSize) => z.object({
-  pageIndex: queryInteger(0, Math.floor(Number.MAX_SAFE_INTEGER / 100)).default(0),
-  pageSize: queryInteger(1, 100).default(defaultPageSize),
-});
+export const pagingInput = (defaultPageSize) =>
+  z.object({
+    pageIndex: queryInteger(0, Math.floor(Number.MAX_SAFE_INTEGER / 100)).default(0),
+    pageSize: queryInteger(1, 100).default(defaultPageSize),
+  });
 
 export const pageInput = pagingInput(50);
 
@@ -25,8 +29,12 @@ export function commandInput(schema, source) {
       for (const issue of result.error.issues) {
         const path = issue.path.join('.') || source;
         const value = issue.path.reduce((obj, key) => obj?.[key], input);
-        const map = value === undefined ? details.missingKeyMap
-          : issue.code === 'invalid_type' ? details.invalidTypeKeyMap : details.invalidValueKeyMap;
+        const map =
+          value === undefined
+            ? details.missingKeyMap
+            : issue.code === 'invalid_type'
+              ? details.invalidTypeKeyMap
+              : details.invalidValueKeyMap;
         map[path] = issue.message;
       }
       return next(new AppError(400, 'invalidDtoIn', 'DtoIn není platný.', details));

@@ -7,7 +7,11 @@ export default function Loading({ label = 'Načítám…', fullPage = false }) {
       role="status"
       aria-live="polite"
       sx={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, py: 4,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 2,
+        py: 4,
         ...(fullPage && { minHeight: '60vh' }),
       }}
     >

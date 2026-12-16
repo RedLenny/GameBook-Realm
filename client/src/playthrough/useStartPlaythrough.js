@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { isApiError } from '../api/apiClient.js';
 import { useApi } from '../uve/ApiContext.jsx';
 import { paths } from '../uve/paths.js';
+import { isStaleChoice } from './messages.js';
 import { playthroughKey, playthroughListKey } from './queries.js';
 
 /**
@@ -12,7 +13,7 @@ import { playthroughKey, playthroughListKey } from './queries.js';
  * When the player already plays the story (playthroughInProgress), `inProgressId` is set
  * so the screen can offer "Pokračovat" or "Začít znovu" (restart abandons the old playthrough).
  */
-export function useStartPlaythrough(storyId) {
+export function useStartPlaythrough(storyId, { openPlay = false } = {}) {
   const { api } = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -30,17 +31,28 @@ export function useStartPlaythrough(storyId) {
       keep(data);
       setInProgressId(undefined);
       setStarted(data);
+      if (openPlay) navigate(paths.play(data.playthrough.id));
     },
     onError: (error) => {
-      if (isApiError(error) && error.code === 'playthroughInProgress') setInProgressId(error.details?.playthroughId ?? null);
+      if (isApiError(error) && error.code === 'playthroughInProgress')
+        setInProgressId(error.details?.playthroughId ?? null);
     },
   });
 
   const choose = useMutation({
-    mutationFn: (decision) => api.playthroughChooseDecision({ playthroughId: started.playthrough.id, decisionId: decision.id }),
+    mutationFn: (decision) =>
+      api.playthroughChooseDecision({ playthroughId: started.playthrough.id, decisionId: decision.id }),
     onSuccess: (data) => {
       keep(data);
       navigate(paths.play(data.playthrough.id));
+    },
+    onError: (error) => {
+      if (!isStaleChoice(error)) return;
+      // Another tab or a lost response may have advanced the story. Load the saved scene.
+      const { id } = started.playthrough;
+      queryClient.removeQueries({ queryKey: playthroughKey(id) });
+      queryClient.invalidateQueries({ queryKey: playthroughListKey });
+      navigate(paths.play(id));
     },
   });
 
@@ -52,8 +64,12 @@ export function useStartPlaythrough(storyId) {
     starting: start.isPending,
     startError: conflict ? null : start.error,
     inProgressId,
-    closeInProgress: () => { setInProgressId(undefined); start.reset(); },
+    closeInProgress: () => {
+      setInProgressId(undefined);
+      start.reset();
+    },
     choose: (decision) => choose.mutate(decision),
+    retryChoice: () => choose.mutate(choose.variables),
     choosingId: choose.isPending ? choose.variables?.id : null,
     chooseError: choose.error,
   };

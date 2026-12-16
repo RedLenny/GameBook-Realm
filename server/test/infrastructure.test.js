@@ -139,6 +139,45 @@ test('audit client sends validated, authenticated and idempotent events between 
   assert.equal((await fetch(`${audit.url}/internal/health`, { headers: { 'x-service-token': token } })).status, 200);
 });
 
+test('a login audit survives a lost response and keeps its original ID, timestamp and trace', async (t) => {
+  const mongo = await MongoMemoryServer.create();
+  const dbClient = await new MongoClient(mongo.getUri()).connect();
+  t.after(async () => { await dbClient.close(); await mongo.stop(); });
+  const db = dbClient.db('retry_audit');
+  const { clients } = await stack(t, { auditDb: db });
+  const attempts = [];
+  const audit = createAuditClient({
+    async request(path, options) {
+      attempts.push(structuredClone(options));
+      const saved = await clients.audit.request(path, options);
+      // První zápis doběhl, ale odpověď se ke gateway nedostala.
+      if (attempts.length === 1) throw new AppError(504, 'SERVICE_TIMEOUT', 'Timeout');
+      return saved;
+    },
+  }, 'gateway');
+  const result = await audit.record({ type: 'auth.login', data: { outcome: 'success' } }, { requestId: 'login-1' });
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
+  assert.equal(result.event.id, attempts[0].body.id);
+  assert.equal(result.event.occurredAt, attempts[0].body.occurredAt);
+  assert.equal(result.requestId, 'login-1');
+  assert.equal(await db.collection('auditEvents').countDocuments(), 1);
+});
+
+test('audit event delivery never retries validation, authentication or ID conflicts', async () => {
+  for (const status of [400, 401, 403, 409]) {
+    let attempts = 0;
+    const audit = createAuditClient({
+      async request() {
+        attempts++;
+        throw new AppError(status, 'REJECTED', 'Rejected');
+      },
+    }, 'gateway');
+    await assert.rejects(audit.record({ type: 'auth.login' }), { status });
+    assert.equal(attempts, 1);
+  }
+});
+
 test('gateway stays alive when a dependency fails and reports 502/503 consistently', async (t) => {
   const { gateway, story } = await stack(t);
   await story.close();

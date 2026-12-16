@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 
 // UVE layout and navigation: every route renders inside the layout, navigation follows the profiles.
 let vite;
@@ -20,14 +18,7 @@ const petr = { id: '100000000000000000002', name: 'Petr', email: 'petr@example.c
 const boss = { ...petr, name: 'Hana', profileList: ['Users', 'Authorities'] };
 
 before(async () => {
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    plugins: [react()],
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   ({ routes } = await vite.ssrLoadModule('/src/uve/routes.jsx'));
   ({ paths } = await vite.ssrLoadModule('/src/uve/paths.js'));
   ({ navigation } = await vite.ssrLoadModule('/src/uve/Layout.jsx'));

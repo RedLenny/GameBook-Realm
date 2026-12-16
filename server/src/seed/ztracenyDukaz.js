@@ -29,6 +29,7 @@ export const story = {
   genre: 'Detektivka',
   state: 'published',
   authorId: AUTHOR_ID,
+  authorName: 'Jan',
   createdAt: '2026-11-13T18:00:00Z',
   updatedAt: '2026-11-13T18:40:00Z',
   publishedAt: '2026-11-13T18:40:00Z',

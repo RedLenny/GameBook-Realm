@@ -18,7 +18,11 @@ export default function PlaythroughError({ error, messages, onRetry, actions }) 
       )}
       {((retry && onRetry) || actions) && (
         <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
-          {retry && onRetry && <Button size="small" variant="outlined" color="inherit" onClick={onRetry}>Zkusit znovu</Button>}
+          {retry && onRetry && (
+            <Button size="small" variant="outlined" color="inherit" onClick={onRetry}>
+              Zkusit znovu
+            </Button>
+          )}
           {actions}
         </Box>
       )}

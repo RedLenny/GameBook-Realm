@@ -1,8 +1,26 @@
+import { serviceTimeoutMs } from '../config.js';
 import { AppError } from './errors.js';
 
-const MAX_RESPONSE_BYTES = 1024 * 1024;
+const MIB = 1024 * 1024;
 
-async function readBody(response, serviceName) {
+// Only bounded, data-heavy reads can exceed the normal service limit. A saved game
+// can contain 10,000 moves, and an editor page holds up to 3 MiB of scene data.
+function responseLimit(path) {
+  if (path === '/api/stories/story/get' || path === '/internal/story/getPlayable') return 4 * MIB;
+  if (
+    [
+      '/api/playthroughs/get',
+      '/api/discovery/story/search',
+      '/api/stories/story/list',
+      '/internal/story/publishedPage',
+      '/internal/story/summaries',
+    ].includes(path)
+  )
+    return 2 * MIB;
+  return MIB;
+}
+
+async function readBody(response, serviceName, limit) {
   if (!response.body) return '';
   const reader = response.body.getReader();
   const chunks = [];
@@ -12,7 +30,7 @@ async function readBody(response, serviceName) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_RESPONSE_BYTES) {
+      if (size > limit) {
         await reader.cancel();
         throw new AppError(502, 'INVALID_SERVICE_RESPONSE', `Služba ${serviceName} vrátila příliš velkou odpověď`);
       }
@@ -24,17 +42,34 @@ async function readBody(response, serviceName) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export function createServiceClient({ name, url, timeoutMs = 3000, token = '', fetchImpl = fetch }) {
+export function createServiceClient({ name, url, timeoutMs = serviceTimeoutMs, token = '', fetchImpl = fetch }) {
   const origin = new URL(url);
-  if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password
-      || origin.pathname !== '/' || origin.search || origin.hash) {
+  if (
+    !['http:', 'https:'].includes(origin.protocol) ||
+    origin.username ||
+    origin.password ||
+    origin.pathname !== '/' ||
+    origin.search ||
+    origin.hash
+  ) {
     throw new Error('Service URL must be an HTTP(S) origin');
   }
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error('Invalid service timeout');
 
-  async function send(path, {
-    method = 'GET', body, requestId, playerId, profiles, playerName, authorization, signal, timeoutMs: callTimeoutMs,
-  } = {}) {
+  async function send(
+    path,
+    {
+      method = 'GET',
+      body,
+      requestId,
+      playerId,
+      profiles,
+      playerName,
+      authorization,
+      signal,
+      timeoutMs: callTimeoutMs,
+    } = {},
+  ) {
     // Only a fixed, configured service may be contacted. Callers cannot override the origin.
     if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
       throw new Error('Service path must be an absolute path, not a URL');
@@ -67,7 +102,7 @@ export function createServiceClient({ name, url, timeoutMs = 3000, token = '', f
         // Redirects must not leak internal credentials to another service/origin.
         redirect: 'manual',
       });
-      const text = await readBody(response, name);
+      const text = await readBody(response, name, responseLimit(target.pathname.replace(/\/$/, '')));
       let data = null;
       if (method !== 'HEAD' && ![204, 304].includes(response.status)) {
         try {

@@ -7,8 +7,24 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react',
+                test: /node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/,
+                priority: 1,
+              },
+              { name: 'mui', test: /node_modules[\\/](@mui|@emotion)[\\/]/ },
+            ],
+          },
+        },
+      },
+    },
     server: {
-      port: 5173,
+      port: Number(env.CLIENT_PORT || 5173),
       strictPort: true,
       proxy: {
         '/api': { target, changeOrigin: true },

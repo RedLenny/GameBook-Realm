@@ -11,6 +11,8 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { initDatabase } from '../src/db/init.js';
 import { story, scenes } from '../src/seed/ztracenyDukaz.js';
+import { createAuditClient } from '../src/shared/auditClient.js';
+import { createServiceClient } from '../src/shared/serviceClient.js';
 
 const launcher = fileURLToPath(new URL('../../scripts/run.mjs', import.meta.url));
 
@@ -110,6 +112,53 @@ for (const watch of [false, true]) {
     }
   });
 }
+
+test('audit recovers from a failed first connection and saves a pending login once', { timeout: 30000 }, async (t) => {
+  const offline = net.createServer((socket) => socket.destroy()).listen(0, '127.0.0.1');
+  await once(offline, 'listening');
+  const port = offline.address().port;
+  const mongo = new MongoMemoryServer({ instance: { port } });
+  const ports = await allocatePorts();
+  const token = 'audit-recovery-test';
+  const runtime = launch(t, ports, [], {
+    MONGODB_URI: `mongodb://127.0.0.1:${port}/?directConnection=true`, INTERNAL_SERVICE_TOKEN: token,
+  });
+  const client = createServiceClient({ name: 'audit', url: `http://127.0.0.1:${ports[4]}`, token });
+  try {
+    const deadline = Date.now() + 10000;
+    while (!runtime.output().includes(`[audit] http://127.0.0.1:${ports[4]}`) && Date.now() < deadline) {
+      assert.equal(runtime.child.exitCode, null, runtime.output());
+      await delay(50);
+    }
+    assert.equal((await client.request('/internal/health')).status, 'ok');
+    let attempts = 0;
+    const audit = createAuditClient({
+      async request(path, options) {
+        attempts++;
+        if (attempts > 1) return client.request(path, options);
+        // Až po prvním neúspěšném zápisu spustíme MongoDB na stejné adrese.
+        try {
+          return await client.request(path, options);
+        } catch (error) {
+          assert.equal(error.status, 503);
+          assert.equal(error.code, 'DATABASE_UNAVAILABLE');
+          await new Promise((resolve) => offline.close(resolve));
+          await mongo.start(true);
+          throw error;
+        }
+      },
+    }, 'gateway');
+    const saved = await audit.record({ type: 'auth.login', data: { outcome: 'success' } }, { requestId: 'late-db' });
+    assert.ok(attempts > 1);
+    assert.equal(saved.requestId, 'late-db');
+    const events = await client.request('/internal/events');
+    assert.deepEqual(events, [saved]);
+    assert.equal(runtime.child.exitCode, null);
+  } finally {
+    if (offline.listening) offline.close();
+    try { await runtime.stop(); } finally { await mongo.stop(); }
+  }
+});
 
 test('running stack backfills the published catalogue and serves ratings, saved games and audit writes', { timeout: 90000 }, async (t) => {
   const mongo = await MongoMemoryServer.create();

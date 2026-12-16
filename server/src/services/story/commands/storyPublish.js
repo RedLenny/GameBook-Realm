@@ -63,16 +63,25 @@ export function checkPublication(scenes) {
 // POST /api/stories/story/publish (přes gateway), profily Users a Authorities.
 // Publikovat smí jen autor a jen koncept. Po publikaci se příběh zařadí do katalogu (Discovery).
 export function mountStoryPublish(router, { stories, scenes, audit, indexStory, token, writeStory }) {
-  router.post('/story/publish', gatewayPlayer(token), commandInput(storyPublishSchema, 'body'),
+  router.post(
+    '/story/publish',
+    gatewayPlayer(token),
+    commandInput(storyPublishSchema, 'body'),
     asyncHandler(async (req, res) => {
       const { storyId } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
-        actorId: playerId, actorName: req.playerName, actorProfiles: req.playerProfiles, operation: OPERATION,
-        entityType: 'story', entityId: storyId, storyId, detail: {},
+        actorId: playerId,
+        actorName: req.playerName,
+        actorProfiles: req.playerProfiles,
+        operation: OPERATION,
+        entityType: 'story',
+        entityId: storyId,
+        storyId,
+        detail: {},
       };
-      const alreadyPublished = () => new AppError(409, 'storyAlreadyPublished', 'Tento příběh již byl publikován.',
-        { storyId, state: 'published' });
+      const alreadyPublished = () =>
+        new AppError(409, 'storyAlreadyPublished', 'Tento příběh již byl publikován.', { storyId, state: 'published' });
       const technical = (code, message) => (error) => {
         console.error({ requestId, operation: OPERATION, error: error.message });
         throw new AppError(500, code, message, { storyId });
@@ -85,20 +94,28 @@ export function mountStoryPublish(router, { stories, scenes, audit, indexStory, 
           if (!story) throw new AppError(404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId });
           record.detail.previousState = story.state;
           if (story.authorId !== playerId) {
-            throw new AppError(403, 'userNotAuthorized', 'Uživatel nemá oprávnění publikovat tento příběh.', { storyId });
+            throw new AppError(403, 'userNotAuthorized', 'Uživatel nemá oprávnění publikovat tento příběh.', {
+              storyId,
+            });
           }
           if (story.state !== 'draft') throw alreadyPublished();
 
-          const sceneList = await scenes.listByStory(storyId)
+          const sceneList = await scenes
+            .listByStory(storyId)
             .catch(technical('sceneLoadFailed', 'Scény příběhu se nepodařilo načíst.'));
           const issueList = checkPublication(sceneList);
           record.detail.errorCount = issueList.length;
           if (issueList.length) {
-            throw new AppError(409, 'publishCheckFailed', 'Příběh nelze publikovat. Opravte chyby ve struktuře příběhu.',
-              { storyId, errorCount: issueList.length, issueList });
+            throw new AppError(
+              409,
+              'publishCheckFailed',
+              'Příběh nelze publikovat. Opravte chyby ve struktuře příběhu.',
+              { storyId, errorCount: issueList.length, issueList },
+            );
           }
 
-          const updated = await stories.publish(storyId)
+          const updated = await stories
+            .publish(storyId)
             .catch(technical('storyPublishFailed', 'Příběh se nepodařilo publikovat. Zkuste to prosím znovu.'));
           if (!updated) throw alreadyPublished();
           record.detail.newState = updated.state;
@@ -108,7 +125,12 @@ export function mountStoryPublish(router, { stories, scenes, audit, indexStory, 
         let failure = error;
         if (!(error instanceof AppError)) {
           console.error({ requestId, operation: OPERATION, error: error.message });
-          failure = new AppError(500, 'storyPublishFailed', 'Příběh se nepodařilo publikovat. Zkuste to prosím znovu.', { storyId });
+          failure = new AppError(
+            500,
+            'storyPublishFailed',
+            'Příběh se nepodařilo publikovat. Zkuste to prosím znovu.',
+            { storyId },
+          );
         }
         // Neúspěšná kontrola struktury je podle Application Modelu „error“ s počtem chyb, ostatní zamítnutí „denied“.
         const result = failure.status >= 500 || failure.code === 'publishCheckFailed' ? 'error' : 'denied';
@@ -130,5 +152,6 @@ export function mountStoryPublish(router, { stories, scenes, audit, indexStory, 
         })(),
       ]);
       res.json({ story: published, uuAppErrorMap });
-    }));
+    }),
+  );
 }

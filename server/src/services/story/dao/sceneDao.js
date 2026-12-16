@@ -1,6 +1,5 @@
-import {
-  DuplicateKeyError, fromDoc, isDuplicateKey, newId, toDate, toObjectId,
-} from '../../../shared/db.js';
+import { DuplicateKeyError, fromDoc, isDuplicateKey, newId, toDate, toObjectId } from '../../../shared/db.js';
+import { checkReplay } from '../creationKey.js';
 import { sceneLimits } from '../limits.js';
 
 const EDITABLE = ['name', 'content', 'type'];
@@ -32,14 +31,30 @@ export function createSceneDao(db) {
       ]);
     },
 
-    async create({ storyId, name, content, type }, { now = new Date() } = {}) {
+    async create({ storyId, name, content, type }, { id, now = new Date() } = {}) {
       const storyObjectId = toObjectId(storyId);
       if (!storyObjectId) throw new TypeError('Invalid storyId');
-      const doc = { storyId: storyObjectId, name, content, type, decisions: [], createdAt: now, updatedAt: now };
+      const doc = {
+        _id: id ?? newId(),
+        storyId: storyObjectId,
+        name,
+        content,
+        type,
+        decisions: [],
+        createdAt: now,
+        updatedAt: now,
+      };
       try {
-        const { insertedId } = await scenes.insertOne(doc);
-        return fromDoc({ _id: insertedId, ...doc });
+        await scenes.insertOne(doc);
+        return fromDoc(doc);
       } catch (error) {
+        if (id && isDuplicateKey(error)) {
+          const saved = await this.getInStory(storyId, id);
+          if (saved) {
+            checkReplay(saved, { name, content, type });
+            return { ...saved, replayed: true };
+          }
+        }
         return rethrow(error);
       }
     },
@@ -56,10 +71,15 @@ export function createSceneDao(db) {
       return _id && story ? fromDoc(await scenes.findOne({ _id, storyId: story })) : null;
     },
 
-    async listByStory(storyId) {
+    async listByStory(storyId, { skip = 0, limit = 0 } = {}) {
       const story = toObjectId(storyId);
       if (!story) return [];
-      const items = await scenes.find({ storyId: story }).sort({ createdAt: 1, _id: 1 }).toArray();
+      const items = await scenes
+        .find({ storyId: story })
+        .sort({ createdAt: 1, _id: 1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray();
       return items.map(fromDoc);
     },
 
@@ -67,10 +87,12 @@ export function createSceneDao(db) {
     async countByStories(storyIds) {
       const counts = new Map(storyIds.map((id) => [id, 0]));
       if (!storyIds.length) return counts;
-      const rows = await scenes.aggregate([
-        { $match: { storyId: { $in: storyIds.map(toObjectId) } } },
-        { $group: { _id: '$storyId', count: { $sum: 1 } } },
-      ]).toArray();
+      const rows = await scenes
+        .aggregate([
+          { $match: { storyId: { $in: storyIds.map(toObjectId) } } },
+          { $group: { _id: '$storyId', count: { $sum: 1 } } },
+        ])
+        .toArray();
       for (const row of rows) counts.set(row._id.toHexString(), row.count);
       return counts;
     },
@@ -112,13 +134,18 @@ export function createSceneDao(db) {
 
     // Přidá rozhodnutí (Add Decision). Atomicky odmítne koncovou scénu a scénu s maximem rozhodnutí.
     // Vrací { scene, decision }, nebo null, když scéna neexistuje, je koncová nebo plná.
-    async addDecision(sceneId, { text, targetSceneId }, { now = new Date() } = {}) {
+    async addDecision(sceneId, { text, targetSceneId }, { id = newId(), now = new Date() } = {}) {
       const _id = toObjectId(sceneId);
       const target = toObjectId(targetSceneId);
       if (!_id || !target) return null;
-      const decision = { id: newId(), text, targetSceneId: target };
+      const decision = { id, text, targetSceneId: target };
       const scene = await scenes.findOneAndUpdate(
-        { _id, type: { $ne: 'final' }, [`decisions.${sceneLimits.maxDecisionsPerScene - 1}`]: { $exists: false } },
+        {
+          _id,
+          type: { $ne: 'final' },
+          'decisions.id': { $ne: id },
+          [`decisions.${sceneLimits.maxDecisionsPerScene - 1}`]: { $exists: false },
+        },
         { $push: { decisions: decision }, $set: { updatedAt: now } },
         { returnDocument: 'after' },
       );
@@ -136,20 +163,22 @@ export function createSceneDao(db) {
         if (!target) return null;
         $set['decisions.$.targetSceneId'] = target;
       }
-      return fromDoc(await scenes.findOneAndUpdate(
-        { _id, 'decisions.id': decision }, { $set }, { returnDocument: 'after' },
-      ));
+      return fromDoc(
+        await scenes.findOneAndUpdate({ _id, 'decisions.id': decision }, { $set }, { returnDocument: 'after' }),
+      );
     },
 
     async removeDecision(sceneId, decisionId, { now = new Date() } = {}) {
       const _id = toObjectId(sceneId);
       const decision = toObjectId(decisionId);
       if (!_id || !decision) return null;
-      return fromDoc(await scenes.findOneAndUpdate(
-        { _id, 'decisions.id': decision },
-        { $pull: { decisions: { id: decision } }, $set: { updatedAt: now } },
-        { returnDocument: 'after' },
-      ));
+      return fromDoc(
+        await scenes.findOneAndUpdate(
+          { _id, 'decisions.id': decision },
+          { $pull: { decisions: { id: decision } }, $set: { updatedAt: now } },
+          { returnDocument: 'after' },
+        ),
+      );
     },
 
     // Rozhodnutí z jiných scén, která vedou do dané scény (Delete Scene, kontrola publikace).
@@ -157,36 +186,22 @@ export function createSceneDao(db) {
       const story = toObjectId(storyId);
       const target = toObjectId(targetSceneId);
       if (!story || !target) return [];
-      const sources = await scenes.find(
-        { storyId: story, _id: { $ne: target }, 'decisions.targetSceneId': target },
-        { projection: { name: 1, decisions: 1 } },
-      ).toArray();
-      return sources.flatMap((scene) => scene.decisions
-        .filter((d) => d.targetSceneId.equals(target))
-        .map((d) => ({
-          sceneId: scene._id.toHexString(),
-          sceneName: scene.name,
-          decisionId: d.id.toHexString(),
-          text: d.text,
-        })));
-    },
-
-    // Delete Scene s potvrzením: odstraní z ostatních scén příběhu rozhodnutí, která vedou do dané scény.
-    // Vrací počet odstraněných rozhodnutí.
-    async removeIncomingDecisions(storyId, targetSceneId, { now = new Date() } = {}) {
-      const story = toObjectId(storyId);
-      const target = toObjectId(targetSceneId);
-      if (!story || !target) return 0;
-      const filter = { storyId: story, _id: { $ne: target }, 'decisions.targetSceneId': target };
-      const before = await scenes.aggregate([
-        { $match: filter },
-        { $project: { n: { $size: { $filter: { input: '$decisions', cond: { $eq: ['$$this.targetSceneId', target] } } } } } },
-        { $group: { _id: null, n: { $sum: '$n' } } },
-      ]).toArray();
-      await scenes.updateMany(filter, {
-        $pull: { decisions: { targetSceneId: target } }, $set: { updatedAt: now },
-      });
-      return before[0]?.n ?? 0;
+      const sources = await scenes
+        .find(
+          { storyId: story, _id: { $ne: target }, 'decisions.targetSceneId': target },
+          { projection: { name: 1, decisions: 1 } },
+        )
+        .toArray();
+      return sources.flatMap((scene) =>
+        scene.decisions
+          .filter((d) => d.targetSceneId.equals(target))
+          .map((d) => ({
+            sceneId: scene._id.toHexString(),
+            sceneName: scene.name,
+            decisionId: d.id.toHexString(),
+            text: d.text,
+          })),
+      );
     },
 
     // Pro seed a testy: vloží scénu s danými id, existující přepíše.
@@ -196,7 +211,9 @@ export function createSceneDao(db) {
         ...rest,
         storyId: toObjectId(storyId),
         decisions: decisions.map((d) => ({
-          id: toObjectId(d.id), text: d.text, targetSceneId: toObjectId(d.targetSceneId),
+          id: toObjectId(d.id),
+          text: d.text,
+          targetSceneId: toObjectId(d.targetSceneId),
         })),
         createdAt: toDate(rest.createdAt),
         updatedAt: toDate(rest.updatedAt),

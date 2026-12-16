@@ -45,10 +45,7 @@ export function createAuditLogDao(db) {
     // Posledních N událostí v chronologickém pořadí (čtou jen Authorities).
     async list({ limit = 100, entityId, type } = {}) {
       const filter = { ...(entityId && { entityId }), ...(type && { type }) };
-      const docs = await events.find(filter)
-        .sort({ receivedAt: -1, _id: -1 })
-        .limit(page({ limit }).limit)
-        .toArray();
+      const docs = await events.find(filter).sort({ receivedAt: -1, _id: -1 }).limit(page({ limit }).limit).toArray();
       return docs.reverse().map(toEntry);
     },
   };

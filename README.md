@@ -8,48 +8,71 @@ Projekt je ve vývoji. Backend tvoří gateway a čtyři služby (story, gamepla
 
 - `server/` backend (Node.js, Express)
 - `client/` frontend (React, Vite)
+- [Příkazy gateway](server/src/app.js) a [inicializace databází](server/src/db/init.js)
+- [Testy serveru](server/test/), [testy klienta](client/test/) a [scénáře v prohlížeči](client/e2e/illustrative.mjs)
 
 ## Spuštění
 
-Potřeba Node.js 22.12+.
+Pro běh aplikace je potřeba Node.js 22.12+. Pro vývoj včetně ESLint použij Node.js 22.13+ z řady 22 (`.nvmrc`) nebo 24+.
+
+Po klonování spusť v kořeni projektu jediný příkaz:
 
 ```bash
-npm run install:all
+npm run dev
+```
+
+Otevři http://localhost:5173. Při prvním spuštění se podle tří zámků závislostí automaticky nainstalují chybějící balíčky. Je potřeba připojení k internetu. Další spuštění existující instalaci ponechá.
+
+- Pokud je dostupný klíč k `server/.env`, spustí se přihlášení Google a připojení k MongoDB Atlas.
+- Bez klíče a vlastního nastavení se automaticky spustí místní MongoDB s ukázkovým příběhem. Na přihlašovací stránce si vyber účet Petra, Jana nebo správce. Změny zůstanou v `server/.mongo-data/demo/` i po restartu. Běží všechny čtyři služby. Testovací účty jsou dostupné jen při místním vývoji.
+- Pro vlastní nastavení slouží `server/.env.local`. Sdílený soubor `server/.env` obsahuje zašifrovaná data. Klíč se načítá z `~/.config/gamebook-realm/server.key` nebo z cesty v `GAMEBOOK_KEY_FILE`. Klíč ani nešifrované hodnoty nepatří do Gitu. Proměnné prostředí mají přednost.
+
+Další příkazy:
+
+```bash
+npm run ci           # instalace podle všech tří package-lock.json
 npm run dev:server   # http://localhost:3001
 npm run dev:client   # http://localhost:5173
-npm test
+npm run check        # ESLint, testy serveru a klienta, produkční build
+npm run test:e2e     # produkční build a scénář Jana a Petra v prohlížeči
 npm run build        # client/dist
 ```
 
-Produkční nasazení zatím není vyřešené, server soubory z `client/dist` nevrací.
+Pro běžnou instalaci s aktualizací závislostí slouží `npm run install:all`. Pro spuštění celého projektu s daty postupuj podle části [Lokální vývoj](#lokální-vývoj). Produkční build může vracet přímo gateway, viz [Nasazení](#nasazení).
 
-Pro změnu nastavení zkopíruj `.env.example` na `.env` v dané složce. Endpointy, které vyžadují přihlášení, fungují jen s nastaveným `SESSION_SECRET`.
+Pro vlastní konfiguraci zkopíruj `.env.example` do `.env.local` v dané složce. Nastav `SESSION_SECRET` pro přihlašování. Pro výslovnou aktualizaci sdíleného nastavení slouží `npm run env:seal` s původním klíčem a vyplněným `server/.env.local`.
 
 | Proměnná | Kde | Výchozí | Popis |
 | --- | --- | --- | --- |
 | `PORT` | server | `3001` | port gateway |
 | `HOST` | server | `127.0.0.1` | adresa, na které poslouchá gateway |
+| `SERVE_CLIENT` | server | `false` | při `true` obslouží gateway také frontend z `client/dist` |
 | `SERVICE_HOST` | server | `127.0.0.1` | adresa, na které poslouchají služby |
 | `STORY_PORT`, `GAMEPLAY_PORT`, `DISCOVERY_PORT`, `AUDIT_PORT` | server | `3002`–`3005` | porty služeb |
 | `STORY_SERVICE_URL`, `GAMEPLAY_SERVICE_URL`, `DISCOVERY_SERVICE_URL`, `AUDIT_SERVICE_URL` | server | `http://127.0.0.1:<port služby>` | adresy služeb, pokud běží jinde |
-| `SERVICE_TIMEOUT_MS` | server | `3000` | timeout volání mezi službami |
+| `SERVICE_TIMEOUT_MS` | server | `7500` | timeout volání mezi službami, dvě třetiny z něj má MongoDB na výběr serveru |
 | `INTERNAL_SERVICE_TOKEN` | server | prázdné | token pro volání mezi službami, při prázdném ho vygeneruje `scripts/run.mjs` |
 | `SESSION_SECRET` | server | prázdné | klíč pro podpis session cookie, aspoň 32 znaků |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | server | prázdné | Google OAuth, bez nich `/api/auth` vrací 503 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | server | prázdné | Google OAuth, bez nich `/api/auth/google` vrací 503 |
 | `FRONTEND_URL` | server | `http://localhost:5173` | kam gateway přesměruje po přihlášení |
 | `AUTHORITIES` | server | prázdné | účty s profilem Authorities (e-maily nebo Google sub, oddělené čárkou), ostatní přihlášení mají profil Users |
+| `AUTHORITIES_EMAILS` | server | prázdné | e-maily správců oddělené čárkou. Obě nastavení správců se sloučí při startu gateway |
 | `CORS_ORIGIN` | server | `http://localhost:5173` | povolené originy, oddělené čárkou |
+| `CLIENT_PORT` | client | `5173` | port vývojového serveru Vite |
 | `VITE_USE_MOCK` | client | `false` | `true` nebo `1` zapne mock data |
 | `VITE_API_URL` | client | prázdné | adresa backendu, prázdné znamená relativní `/api` |
 | `PROXY_TARGET` | client | `http://localhost:3001` | kam dev server přeposílá `/api` |
 
+Po změně účtů správců restartuj gateway. Profil se vyhodnotí znovu při dalším požadavku. Přehled auditu zaznamenává změny seznamu správců bez zveřejnění e-mailů. Stav spojení se všemi čtyřmi databázemi ověříš na `/api/ready?database=true`. Pro kontrolu velikosti auditu slouží `npm run audit:archive` (viz [skript pro archivaci](server/scripts/archive-audit.mjs)).
+
 ## Databáze (MongoDB)
 
-Každá služba má vlastní databázi v jednom MongoDB clusteru: `gamebook_story` (příběhy a scény), `gamebook_gameplay` (hraní), `gamebook_discovery` (hodnocení) a `gamebook_audit` (audit log). Přístup k datům je v DAO vrstvě `server/src/services/<služba>/dao/`.
+Každá služba má vlastní databázi v jednom MongoDB clusteru. Jsou to `gamebook_story` (příběhy a scény), `gamebook_gameplay` (hraní), `gamebook_discovery` (katalog a hodnocení) a `gamebook_audit` (audit log a události). Přístup k datům je v DAO vrstvě `server/src/services/<služba>/dao/`.
 
 ```bash
 npm run db:init   # založí kolekce a indexy, převede starší data na tvar z Data Modelu (lze spouštět opakovaně)
-npm run db:seed   # totéž + nahraje testovací příběh „Ztracený důkaz“
+npm run db:seed           # původní ukázka „Ztracený důkaz“
+npm run db:seed:example   # stejný název, jiná ID a děj z Business Requests (kontrola kavárny a nemocnice)
 ```
 
 | Proměnná | Kde | Výchozí | Popis |
@@ -63,7 +86,7 @@ Testy příkazů jsou po souborech podle úkolů (např. `server/test/sceneDelet
 
 ## Lokální vývoj
 
-Lokální MongoDB běží jako jednouzlový replica set, stejně jako Atlas. Spustit ji jde dvěma způsoby:
+Pro běžnou ukázku stačí `npm run dev`. Pokud potřebuješ vlastní lokální MongoDB jako jednouzlový replica set, vyber si jeden z těchto postupů.
 
 ```bash
 # a) Docker
@@ -78,14 +101,29 @@ npm run db:local   # běží v popředí, ukončení Ctrl+C
 Pak v jiném terminálu:
 
 ```bash
-cp server/.env.example server/.env   # poprvé; doplň SESSION_SECRET (min. 32 znaků)
+cp server/.env.example server/.env.local   # jen pro vlastní konfiguraci, doplň SESSION_SECRET (min. 32 znaků)
 npm run db:seed    # kolekce, indexy a testovací příběh
 npm run dev        # gateway + 4 služby + klient
 ```
 
 Přihlášení bez Google OAuth: `npm run dev:session -- jan` (autor seedu) nebo `npm run dev:session -- petr` (hráč) vypíše cookie `gr_session` podepsanou `SESSION_SECRET`. Skript ukáže příklad pro `curl` i příkaz pro konzoli prohlížeče. Google přihlášení (`/api/auth/google`) potřebuje navíc `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` a `GOOGLE_REDIRECT_URI`.
 
-Ruční testování API přes Postman: kolekce a návod jsou v [`postman/`](postman/README.md).
+Kolekci pro ruční testování API najdeš v [`postman/`](postman/README.md). Pro další samostatný běh zvol nový `MONGODB_DB_PREFIX` a spusť seed jen pro tento prefix.
+
+### Kontrola kódu
+
+V kořeni projektu spusť `npm run lint`. Pro formátování vybraného souboru nebo adresáře použij `npm run format -- cesta`, pro kontrolu bez zápisu `npm run format:check -- cesta`. Nastavení ESLint a Prettier je společné pro obě části. Projekt používá ES moduly, odsazení dvěma mezerami, jednoduché uvozovky a středníky. Texty rozhraní jsou česky.
+
+## Nasazení
+
+Provoz na jednom hostiteli využívá stejných pět procesů jako lokální vývoj. Služby poslouchají na `127.0.0.1` a veřejná HTTPS adresa vede pouze na gateway.
+
+1. Připrav Node.js 22.12+ a MongoDB. V kořeni spusť `npm --prefix server ci --omit=dev`, `npm --prefix client ci --include=dev` a `npm run build`. Pro tento build ponech `VITE_API_URL` prázdné a `VITE_USE_MOCK=false`.
+2. Za běhu nastav `NODE_ENV=production`, `SERVE_CLIENT=true`, adresu `HOST` a přidělený `PORT`. Nastav `FRONTEND_URL` a `CORS_ORIGIN` na veřejný HTTPS origin bez závěrečného lomítka. V Google OAuth zaregistruj stejný origin s cestou `/api/auth/google/callback` a tuto adresu použij jako `GOOGLE_REDIRECT_URI`.
+3. V úložišti tajných hodnot prostředí nastav `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` a `MONGODB_URI`. Ověř `MONGODB_DB_PREFIX` a případné účty `AUTHORITIES`. Přístup k databázi potřebuje server, do klienta tajné hodnoty nepatří.
+4. Pro cílovou databázi spusť `npm run db:init`, potom `npm start`. Pro nový build musí být k dispozici celý adresář `client/dist`. Po startu ověř `npm run smoke -- https://adresa-aplikace` a v prohlížeči ověř přihlášení, obnovení stránky a odhlášení.
+
+Při samostatném nasazení služeb lze použít `npm --prefix server run start:story`, `start:gameplay`, `start:discovery`, `start:audit` a `start:gateway`. Nastav jim společný `INTERNAL_SERVICE_TOKEN` a interní adresy `*_SERVICE_URL`. Služba Story řadí zápisy do téhož příběhu v rámci jednoho procesu. Při odděleném hostování klienta vypni `SERVE_CLIENT`, na webu přesměruj `/api` na gateway a ostatní adresy obrazovek na `index.html`.
 
 ## Mock nebo backend
 
@@ -97,7 +135,7 @@ Zdroj dat určuje `VITE_USE_MOCK`, zkratka je `npm run dev:client:mock` (soubor 
 
 Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo přes `fetch`.
 
-- `loadApi(mock)` z `client/src/api/index.js` vrátí `httpApi` nebo `mockApi`. Oba mají stejné funkce, jednu na příkaz z Command List: `storyCreate`, `storyGet`, `storyList`, `storyPublish`, `sceneCreate`, `sceneUpdate`, `sceneDelete`, `decisionCreate`, `storySearch`, `ratingCreate`, `ratingGetStats`, `playthroughStart`, `playthroughChooseDecision`, `playthroughGet`, `playthroughList`, `getMe`, `logout`, `loginUrl`.
+- `loadApi(mock)` z `client/src/api/index.js` vrátí `httpApi` nebo `mockApi`. Oba mají stejné funkce pro [veřejné příkazy](server/src/app.js), včetně `storyUpdate`, `ratingGetMine` a `auditList`.
 - Funkce vrací dtoOut příkazu. Poslední nepovinný argument `{ signal }` jde rovnou předat z TanStack Query (`queryFn: ({ signal }) => api.storyGet(id, { signal })`).
 - Chyba je `ApiError` se `status`, `code`, `message` (česká hláška z backendu, jde rovnou zobrazit), `details` a `requestId`. Nedostupný backend má `status` 0 a `code` `NETWORK_ERROR`.
 - `onUnauthorized(listener)` se zavolá při každé odpovědi 401 (session chybí nebo vypršela), např. pro přesměrování na `/login`. `getMe()` při 401 vrací `null` a listener nevolá.
@@ -107,7 +145,7 @@ Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo 
 ## Struktura frontendu (UVE → route → components)
 
 - `client/src/uve/` je kostra aplikace: `routes.jsx` (tabulka rout), `Layout.jsx` (hlavička s navigací a uživatelem), `paths.js` (adresy obrazovek), `AppProviders.jsx` (TanStack Query, MUI téma, API), `useCurrentUser.js` (přihlášený uživatel a jeho profily).
-- `client/src/routes/` má jednu komponentu na obrazovku. Zatím jsou to zástupné stránky s názvem úkolu, který je doplní.
+- `client/src/routes/` má jednu komponentu na obrazovku. `Root` řeší session, `Layout` společnou navigaci a `RequireAuth` přístup k jednotlivým obrazovkám.
 - Odkazy vždy přes `paths`, např. `<Link to={paths.play(playthrough.id)}>`, ne ručně psanou adresou.
 - API v komponentě: `const { api } = useApi();` a volání přes TanStack Query (`useQuery`, `useMutation`).
 - Nová obrazovka: komponenta v `src/routes/`, adresa v `paths.js` a záznam v `routes.jsx` s `handle.title` (název v záložce prohlížeče). Položka v hlavní navigaci se přidává do `navigation` v `Layout.jsx`, `profile: 'Authorities'` ji skryje ostatním.
@@ -127,16 +165,22 @@ Import z `../components/index.js`:
 
 ### Obrazovky (`client/src/routes/`)
 
-- Katalog (`/stories`, `StoryLibrary.jsx`): hledání publikovaných příběhů podle názvu (`storySearch`), výraz a stránka jsou v URL (`?q=…&page=…`), karty vedou na detail příběhu.
-- Editor (`/editor/:storyId`, `StoryEditor.jsx`): načte příběh se scénami (`storyGet`, stejný klíč `storyKey` jako detail), pustí dál jen autora, vlevo seznam scén, vpravo vybraná scéna (`?scene=<id>`) a její rozhodnutí. Místa pro komponenty Add/Edit/Delete Scene, Add Decision a Publish Story jsou v kódu označená komentářem, zobrazit je jen když `editable` (autor a koncept). Po změně stačí `queryClient.invalidateQueries({ queryKey: storyKey(storyId) })`.
-- Hraní (`/play/:playthroughId`, `Play.jsx`): aktuální scéna (`SceneCard`), postup a výběr rozhodnutí (`playthroughChooseDecision`), chyby podle `CONTINUE_ERRORS` / `CHOOSE_ERRORS`. Na konci příběhu je místo pro Rate Story (komponenta `Ending`).
+Fungují i odkazy z Application Modelu `/catalog`, `/my-stories`, `/story/:storyId/edit`, `/story/:storyId` a `/my-playthroughs`. Zachovávají parametry filtrů a vybranou scénu.
+
+- Katalog (`/stories`, `StoryLibrary.jsx`): hledání publikovaných příběhů podle názvu a žánru (`storySearch`). Výraz, žánr a stránka jsou v URL. Z karty lze otevřít detail nebo přímo začít hrát.
+- Detail (`/stories/:storyId`, `StoryDetail.jsx`) ukazuje údaje příběhu, dostupné hodnocení a podle oprávnění otevře editor nebo nabídne hraní.
+- Moje příběhy (`/my/stories`, `MyStories.jsx`) načítají stránkovaný seznam autora s hledáním podle názvu, filtrem žánru a stavu, řazením a možností smazat vlastní koncept. Tlačítko Nový příběh otevře `StoryForm` a po založení konceptu přejde do editoru.
+- Editor (`/editor/:storyId`, `StoryEditor.jsx`) používá stejný klíč `storyKey` jako detail. Autor konceptu může změnit hlavičku, přidat, upravit i smazat scénu, přidat, upravit, přesměrovat nebo odstranit rozhodnutí a příběh publikovat. Před smazáním scény musí autor odstranit nebo přesměrovat všechny příchozí volby. Úvodní scénu smazat nelze. `StoryGraph` vykreslí propojení a výběr uzlu otevře scénu (`?scene=<id>`). Obsah publikovaného příběhu je uzamčený. Authorities mohou číst i cizí koncepty a po potvrzení smazat celý příběh včetně scén, hraní a hodnocení. V auditu zůstanou záznamy i počty odstraněných položek.
+- Moje hraní (`/my/playthroughs`, `MyPlaythroughs.jsx`) přepíná rozehrané a dohrané příběhy. `PlaythroughList` načte stránku z URL a po změně záložky začne od první.
+- Hraní (`/play/:playthroughId`, `Play.jsx`) ukazuje aktuální scénu (`SceneCard`), postup a volby. Na konci `RatingForm` ověří autorství a předchozí hlas hráče pro daný příběh. Hráč může hodnocení přeskočit nebo po hlasování uvidí nový průměr.
+- Audit log (`/audit`, `AuditLog.jsx`) je přístupný pouze profilu Authorities. Zobrazuje záznamy, filtry, stránkování a detail události.
 
 ### Hraní příběhu (`client/src/playthrough/`)
 
 - `SceneCard`: scéna s typem, textem a rozhodnutími jako tlačítky, `<SceneCard scene={currentScene} onChoose={(decision) => …} choosingId={…} />`.
 - `useStartPlaythrough(storyId)`: zahájení hraní (BUC Start Playthrough), vrací úvodní scénu, výběr rozhodnutí a stav „příběh už je rozehraný“ pro `InProgressDialog`.
 - `PlaythroughError` + `START_ERRORS` / `CONTINUE_ERRORS` / `CHOOSE_ERRORS`: chybové hlášky z BUC (A1–A6) podle kódu z backendu.
-- Výsledek `playthrough/start` a `chooseDecision` se ukládá pod `playthroughKey(id)`, takže obrazovka hraní (`/play/:id`) ho nemusí znovu načítat.
+- Výsledek `playthrough/start` a `chooseDecision` se ukládá pod `playthroughKey(id)`. Obrazovka hraní (`/play/:id`) ho zobrazí hned a ověří na pozadí. Při uložení další volby se starší dotaz zruší.
 - Obrazovka hraní je `routes/Play.jsx`: pro Continue Playthrough má „Uložit a odejít“, hlášku „Pokračujete od naposledy uloženého postupu.“ a opakování neuloženého rozhodnutí (A6).
 - `InProgressPlaythroughs` a `PlaythroughCard`: seznam „Moje rozehrané příběhy“ s postupem, „Naposledy hráno“ a „Pokračovat“. Používá ho `routes/MyPlaythroughs.jsx`.
 
@@ -144,6 +188,8 @@ Import z `../components/index.js`:
 
 - Tlačítko „Přihlásit se účtem Google“ přesměruje celou stránku na `/api/auth/google`. S mock daty se rovnou přihlásí testovací uživatel.
 - Chyby z gateway přijdou jako `/login?error=<kód>` a stránka ukáže hlášku: `cancelled` (A1), `google_error` (A2), `invalid_state` (A3), `invalid_code` (A4).
-- `?returnTo=` přidá auth guard. Před odchodem na Google se adresa uloží do `sessionStorage` a po návratu se otevře. Povolené jsou jen adresy uvnitř aplikace.
-- Když jakékoli volání API vrátí 401, nebo nastane `sessionExpiresAt`, uživatel se odhlásí a dostane se na přihlášení s hláškou, že platnost vypršela. Po přihlášení se vrátí, kde byl.
+- `?returnTo=` přidá auth guard. Před odchodem na Google se adresa uloží do `sessionStorage` a otevře se i po opakovaném pokusu o přihlášení. Povolené jsou jen adresy uvnitř aplikace.
+- Po úspěšném odhlášení se odstraní data předchozího uživatele z mezipaměti. Při výpadku gateway se zobrazí chyba a odhlášení lze zopakovat.
+- Pokud se v jiné kartě změní účet, původní karta zablokuje zápis. Rozpracovaný formulář lze obnovit po návratu k původnímu účtu nebo zahodit a přejít na nový účet.
+- Když API vrátí 401 kvůli chybějící či neplatné session nebo nastane `sessionExpiresAt`, uživatel se odhlásí a dostane se na přihlášení s hláškou, že platnost vypršela. Po přihlášení se vrátí, kde byl.
 - Bez Google účtu jde session pro vývoj vytvořit přes `npm run dev:session -- <jméno>`.

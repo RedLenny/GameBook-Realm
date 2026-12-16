@@ -56,7 +56,7 @@ export function toQueryString(query = {}) {
  *                           notifyOn401 (false = do not call onUnauthorized listeners)
  * @returns parsed JSON body, or null for 204
  */
-export async function apiRequest(path, { method = 'GET', query, body, signal, notifyOn401 = true } = {}) {
+export async function apiRequest(path, { method = 'GET', query, body, signal, expectedUser, notifyOn401 = true } = {}) {
   const url = `${API_URL}/api${path}${toQueryString(query)}`;
   let res;
   try {
@@ -65,6 +65,7 @@ export async function apiRequest(path, { method = 'GET', query, body, signal, no
       credentials: 'include',
       headers: {
         accept: 'application/json',
+        ...(expectedUser && { 'x-session-user': expectedUser }),
         ...(body !== undefined && { 'content-type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -83,12 +84,12 @@ export async function apiRequest(path, { method = 'GET', query, body, signal, no
     const known = typeof data?.error === 'string';
     const error = new ApiError({
       status: res.status,
-      code: typeof data?.code === 'string' ? data.code : (res.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'HTTP_ERROR'),
-      message: known ? data.error : (res.status >= 500 ? UNAVAILABLE_MESSAGE : `Chyba ${res.status}`),
+      code: typeof data?.code === 'string' ? data.code : res.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'HTTP_ERROR',
+      message: known ? data.error : res.status >= 500 ? UNAVAILABLE_MESSAGE : `Chyba ${res.status}`,
       details: data?.details,
       requestId: data?.requestId,
     });
-    if (res.status === 401 && notifyOn401) notifyUnauthorized(error);
+    if (res.status === 401 && (notifyOn401 || error.code === 'SESSION_CHANGED')) notifyUnauthorized(error);
     throw error;
   }
   if (data === null) {

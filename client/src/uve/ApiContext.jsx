@@ -39,10 +39,7 @@ export function ApiProvider({ children, value }) {
     setMockState(next);
   }, []);
 
-  const context = useMemo(
-    () => value ?? { api, mock, setMock, canSwitchSource },
-    [value, api, mock, setMock],
-  );
+  const context = useMemo(() => value ?? { api, mock, setMock, canSwitchSource }, [value, api, mock, setMock]);
   // Mock module is loaded lazily; render nothing for that short moment.
   if (!context.api) return null;
   return <ApiContext.Provider value={context}>{children}</ApiContext.Provider>;

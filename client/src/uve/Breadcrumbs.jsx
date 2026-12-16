@@ -19,10 +19,11 @@ export function useBreadcrumbSlot(name, label) {
   useEffect(() => {
     if (!setSlots) return undefined;
     setSlots((current) => ({ ...current, [name]: label }));
-    return () => setSlots((current) => {
-      const { [name]: _removed, ...rest } = current;
-      return rest;
-    });
+    return () =>
+      setSlots((current) => {
+        const { [name]: _removed, ...rest } = current;
+        return rest;
+      });
   }, [name, label, setSlots]);
 }
 
@@ -40,19 +41,36 @@ export default function AppBreadcrumbs() {
   if (handle.title && items.at(-1)?.label !== handle.title) items.push({ label: handle.title });
 
   return (
-    <MuiBreadcrumbs aria-label="Drobečková navigace" separator={<ChevronIcon sx={{ fontSize: 18 }} />} sx={{ minWidth: 0 }}>
+    <MuiBreadcrumbs
+      aria-label="Drobečková navigace"
+      separator={<ChevronIcon sx={{ fontSize: 18 }} />}
+      sx={{ minWidth: 0, '& .MuiBreadcrumbs-li': { minWidth: 0, maxWidth: '100%' } }}
+    >
       {items.map((item, index) => {
         const last = index === items.length - 1;
         if (last || !item.to) {
           return (
-            <Typography key={index} color={last ? 'text.primary' : 'text.secondary'} noWrap
-              sx={{ fontSize: '0.9rem', fontWeight: last ? 600 : 400 }} aria-current={last ? 'page' : undefined}>
+            <Typography
+              key={index}
+              color={last ? 'text.primary' : 'text.secondary'}
+              noWrap
+              sx={{ fontSize: '0.9rem', fontWeight: last ? 600 : 400 }}
+              aria-current={last ? 'page' : undefined}
+            >
               {item.label}
             </Typography>
           );
         }
         return (
-          <MuiLink key={index} component={Link} to={item.to} underline="hover" color="text.secondary" noWrap sx={{ fontSize: '0.9rem' }}>
+          <MuiLink
+            key={index}
+            component={Link}
+            to={item.to}
+            underline="hover"
+            color="text.secondary"
+            noWrap
+            sx={{ fontSize: '0.9rem' }}
+          >
             {item.label}
           </MuiLink>
         );

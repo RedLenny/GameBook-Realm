@@ -34,9 +34,13 @@ async function service(name, factory) {
   clients[name] = createServiceClient({ name, url, token });
   return url;
 }
-const cookie = (sub) => 'gr_session=' + jwt.sign({ sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
+const cookie = (sub) =>
+  'gr_session=' +
+  jwt.sign({ sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
 function call(path, { body, query, as = JAN } = {}) {
   const url = gateway + '/api/stories' + path + (query ? '?' + new URLSearchParams(query) : '');
   return fetch(url, {
@@ -57,9 +61,13 @@ async function expectError(res, status, code, details) {
 async function draft({ authorId = JAN, name = 'Ztracený důkaz' } = {}) {
   return daos.story.stories.create({ name, genre: 'Detektivka', authorId });
 }
-const addScene = (storyId, name, type = 'regular') => daos.story.scenes.create({
-  storyId, name, content: `Text scény ${name}.`, type,
-});
+const addScene = (storyId, name, type = 'regular') =>
+  daos.story.scenes.create({
+    storyId,
+    name,
+    content: `Text scény ${name}.`,
+    type,
+  });
 
 before(async () => {
   mongo = await MongoMemoryServer.create();
@@ -71,10 +79,15 @@ before(async () => {
   gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret } }));
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });
@@ -96,11 +109,19 @@ test('story/get returns the draft with its scenes only to the author', async () 
   assert.equal(body.story.id, story.id);
   assert.equal(body.story.state, 'draft');
   assert.equal(body.story.sceneCount, 2);
-  assert.deepEqual(body.sceneList.map((scene) => [scene.name, scene.type, scene.decisions.length]), [['A', 'initial', 1], ['B', 'final', 0]]);
+  assert.deepEqual(
+    body.sceneList.map((scene) => [scene.name, scene.type, scene.decisions.length]),
+    [
+      ['A', 'initial', 1],
+      ['B', 'final', 0],
+    ],
+  );
   assert.equal(body.sceneList[0].decisions[0].targetSceneId, b.id);
 
   // Cizí koncept se tváří jako neexistující.
-  await expectError(await call('/story/get', { query: { id: story.id }, as: PETR }), 404, 'storyNotFound', { storyId: story.id });
+  await expectError(await call('/story/get', { query: { id: story.id }, as: PETR }), 404, 'storyNotFound', {
+    storyId: story.id,
+  });
 });
 
 test('story/get shows a published story to any player without spoiling its scenes', async () => {
@@ -123,7 +144,7 @@ test('story/get shows a published story to any player without spoiling its scene
 
 // ---------- story/list ----------
 
-test('story/list returns only the caller\'s stories, newest first, with scene counts and paging', async () => {
+test("story/list returns only the caller's stories, newest first, with scene counts and paging", async () => {
   const author = 'eva';
   const first = await draft({ authorId: author, name: 'První' });
   const second = await draft({ authorId: author, name: 'Druhý' });
@@ -134,17 +155,31 @@ test('story/list returns only the caller\'s stories, newest first, with scene co
   const res = await call('/story/list', { as: author });
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.deepEqual(body.itemList.map((story) => [story.name, story.sceneCount]), [['První', 0], ['Druhý', 1]]);
+  assert.deepEqual(
+    body.itemList.map((story) => [story.name, story.sceneCount]),
+    [
+      ['První', 0],
+      ['Druhý', 1],
+    ],
+  );
   assert.deepEqual(body.pageInfo, { pageIndex: 0, pageSize: 20, total: 2 });
   assert.deepEqual(body.uuAppErrorMap, {});
 
-  const page = await (await call('/story/list', { as: author, query: { 'pageInfo[pageIndex]': 1, 'pageInfo[pageSize]': 1 } })).json();
-  assert.deepEqual(page.itemList.map((story) => story.name), ['Druhý']);
+  const page = await (
+    await call('/story/list', { as: author, query: { 'pageInfo[pageIndex]': 1, 'pageInfo[pageSize]': 1 } })
+  ).json();
+  assert.deepEqual(
+    page.itemList.map((story) => story.name),
+    ['Druhý'],
+  );
   assert.deepEqual(page.pageInfo, { pageIndex: 1, pageSize: 1, total: 2 });
 
   await daos.story.stories.publish(second.id);
   const published = await (await call('/story/list', { as: author, query: { state: 'published' } })).json();
-  assert.deepEqual(published.itemList.map((story) => story.name), ['Druhý']);
+  assert.deepEqual(
+    published.itemList.map((story) => story.name),
+    ['Druhý'],
+  );
 
   await expectError(await call('/story/list', { as: author, query: { state: 'deleted' } }), 400, 'invalidDtoIn');
   await expectError(await call('/story/list', { as: author, query: { pageSize: 101 } }), 400, 'invalidDtoIn');
@@ -164,10 +199,30 @@ test('story/getPlayable returns the scene count and the initial scene without de
     story: { id: seedStory.id, name: seedStory.name, state: 'published' },
     sceneCount: seedScenes.length,
     initialScene: {
-      id: initial.id, name: initial.name, content: initial.content, type: 'initial',
+      id: initial.id,
+      name: initial.name,
+      content: initial.content,
+      type: 'initial',
       decisions: initial.decisions.map(({ id, text }) => ({ id, text })),
     },
   });
+});
+
+test('story/getPlayable can return every playable scene without destinations when requested', async () => {
+  const body = await (await internal({ id: seedStory.id, includeScenes: true })).json();
+  assert.equal(body.sceneCount, seedScenes.length);
+  assert.deepEqual(
+    body.sceneList.map(({ id }) => id),
+    seedScenes.map(({ id }) => id),
+  );
+  assert.deepEqual(
+    body.initialScene,
+    body.sceneList.find(({ type }) => type === 'initial'),
+  );
+  assert.ok(!JSON.stringify(body).includes('targetSceneId'));
+  const rest = await (await internal({ id: seedStory.id, includeScenes: true, sceneOffset: 2 })).json();
+  assert.deepEqual(rest.sceneList, body.sceneList.slice(2));
+  await expectError(await internal({ id: seedStory.id, includeScenes: 'other' }), 400, 'invalidDtoIn');
 });
 
 test('story/getPlayable hides draft content, reports unknown stories and is internal only', async () => {
@@ -175,6 +230,7 @@ test('story/getPlayable hides draft content, reports unknown stories and is inte
   await addScene(story.id, 'Tajná scéna', 'initial');
   const body = await (await internal({ id: story.id })).json();
   assert.deepEqual(body, { story: { id: story.id, name: story.name, state: 'draft' } });
+  assert.deepEqual(await (await internal({ id: story.id, includeScenes: true })).json(), body);
 
   const unknown = new ObjectId().toHexString();
   await expectError(await internal({ id: unknown }), 404, 'storyNotFound', { storyId: unknown });

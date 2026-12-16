@@ -5,6 +5,7 @@ const envDefault = ['true', '1'].includes(String(import.meta.env.VITE_USE_MOCK).
 export const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 export const canSwitchSource = import.meta.env.DEV;
+export const localDemo = import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEMO === 'true';
 
 export function initialMock() {
   try {

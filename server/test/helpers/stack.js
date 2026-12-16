@@ -22,11 +22,14 @@ import { createServiceClient } from '../../src/shared/serviceClient.js';
 // User 'moderator' has the Authorities profile, everyone else only Users.
 
 const factories = {
-  audit: createAuditApp, story: createStoryApp, gameplay: createGameplayApp, discovery: createDiscoveryApp,
+  audit: createAuditApp,
+  story: createStoryApp,
+  gameplay: createGameplayApp,
+  discovery: createDiscoveryApp,
 };
 export const MODERATOR = 'moderator';
 
-export function useStack(prefix, { seed = true } = {}) {
+export function useStack(prefix, { seed = true, serveClient = false } = {}) {
   const token = `${prefix}-test-service`;
   const sessionSecret = `${prefix}-test-session-secret-0123456789`;
   const servers = [];
@@ -36,12 +39,17 @@ export function useStack(prefix, { seed = true } = {}) {
 
   stack.db = (service) => client.db(`${prefix}_${service}`);
   stack.auditLog = () => stack.db('audit').collection('auditLog');
-  stack.cookie = (sub, claims = {}) => 'gr_session=' + jwt.sign({ sub, name: sub, ...claims }, sessionSecret, {
-    algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-  });
+  stack.cookie = (sub, claims = {}) =>
+    'gr_session=' +
+    jwt.sign({ sub, name: sub, ...claims }, sessionSecret, {
+      algorithm: 'HS256',
+      issuer: 'gamebook-realm-gateway',
+      expiresIn: '5m',
+    });
   stack.serve = async (app) => {
     const server = app.listen(0, '127.0.0.1');
     servers.push(server);
+    for (const job of app.locals?.jobs ?? []) server.once('close', job.stop);
     await once(server, 'listening');
     return 'http://127.0.0.1:' + server.address().port;
   };
@@ -49,17 +57,23 @@ export function useStack(prefix, { seed = true } = {}) {
     ...(body !== undefined && { 'content-type': 'application/json' }),
     ...(as && { cookie: stack.cookie(as) }),
   });
-  stack.post = (path, body, { as = 'jan' } = {}) => fetch(stack.gateway + path, {
-    method: 'POST', headers: headers(as, body), body: JSON.stringify(body),
-  });
-  stack.get = (path, query = {}, { as = 'jan' } = {}) => fetch(
-    `${stack.gateway}${path}?${new URLSearchParams(query)}`, { headers: headers(as) },
-  );
+  stack.post = (path, body, { as = 'jan' } = {}) =>
+    fetch(stack.gateway + path, {
+      method: 'POST',
+      headers: headers(as, body),
+      body: JSON.stringify(body),
+    });
+  stack.get = (path, query = {}, { as = 'jan' } = {}) =>
+    fetch(`${stack.gateway}${path}?${new URLSearchParams(query)}`, { headers: headers(as) });
   // Silences the expected console.error output of failure scenarios.
   stack.quietly = async (fn) => {
     const original = console.error;
     console.error = () => {};
-    try { return await fn(); } finally { console.error = original; }
+    try {
+      return await fn();
+    } finally {
+      console.error = original;
+    }
   };
 
   before(async () => {
@@ -71,15 +85,25 @@ export function useStack(prefix, { seed = true } = {}) {
       stack.urls[name] = url;
       clients[name] = createServiceClient({ name, url, token });
     }
-    stack.gateway = await stack.serve(createApp({
-      clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities(MODERATOR),
-    }));
+    stack.gateway = await stack.serve(
+      createApp({
+        clients,
+        serveClient,
+        sessionConfig: { sessionSecret },
+        authorities: parseAuthorities(MODERATOR),
+      }),
+    );
   });
   after(async () => {
-    await Promise.all(servers.map((server) => new Promise((resolve) => {
-      server.close(resolve);
-      server.closeAllConnections();
-    })));
+    await Promise.all(
+      servers.map(
+        (server) =>
+          new Promise((resolve) => {
+            server.close(resolve);
+            server.closeAllConnections();
+          }),
+      ),
+    );
     await client?.close();
     await mongo?.stop();
   });

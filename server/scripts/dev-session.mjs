@@ -17,7 +17,7 @@ if (!/^[a-zA-Z0-9_-]{1,200}$/.test(user.sub)) {
   process.exit(1);
 }
 if (googleAuth.sessionSecret.length < 32) {
-  console.error('Nastav SESSION_SECRET (alespoň 32 znaků) v server/.env, gateway ho používá k ověření session.');
+  console.error('Nastav SESSION_SECRET (alespoň 32 znaků) v server/.env.local, gateway ho používá k ověření session.');
   process.exit(1);
 }
 
@@ -31,7 +31,7 @@ const cookie = `${SESSION_COOKIE}=${token}`;
 const profiles = resolveProfiles(user, authorities);
 console.log(`Session pro ${user.name} (sub ${user.sub}), profily ${profiles.join(', ')}, platí 8 hodin.`);
 if (!profiles.includes('Authorities')) {
-  console.log(`Profil Authorities: přidej ${user.email} nebo ${user.sub} do AUTHORITIES v server/.env.`);
+  console.log(`Profil Authorities: přidej ${user.email} nebo ${user.sub} do AUTHORITIES v server/.env.local.`);
 }
 console.log();
 console.log(`Cookie:\n${cookie}\n`);

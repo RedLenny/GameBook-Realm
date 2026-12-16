@@ -10,14 +10,24 @@ export const signedOutKey = ['auth', 'signedOut'];
 // Session handling (login page, redirect on 401) builds on this query.
 export function useCurrentUser() {
   const { api } = useApi();
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: currentUserKey,
-    queryFn: ({ signal }) => api.getMe({ signal }),
+    queryFn: async ({ signal }) => {
+      try {
+        return await api.getMe({ signal });
+      } catch (error) {
+        // SessionHandler covers the page while the user switches back or discards the form.
+        const previous = queryClient.getQueryData(currentUserKey);
+        if (error.code === 'SESSION_CHANGED' && previous) return previous;
+        throw error;
+      }
+    },
     staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: 'always',
     retry: false,
   });
   const user = query.data ?? null;
-  const queryClient = useQueryClient();
   useEffect(() => {
     if (user) queryClient.removeQueries({ queryKey: signedOutKey, exact: true });
   }, [user, queryClient]);

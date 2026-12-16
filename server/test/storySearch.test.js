@@ -31,9 +31,13 @@ async function service(name, factory) {
   clients[name] = createServiceClient({ name, url, token });
   return url;
 }
-const cookie = (sub) => 'gr_session=' + jwt.sign({ sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
+const cookie = (sub) =>
+  'gr_session=' +
+  jwt.sign({ sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
 function search(query = {}, { as = 'petr' } = {}) {
   const qs = new URLSearchParams(query).toString();
   return fetch(gateway + '/api/discovery/story/search' + (qs ? '?' + qs : ''), {
@@ -45,7 +49,12 @@ const names = async (res) => (await res.json()).itemList.map((item) => item.name
 async function publish(name, genre, publishedAt) {
   const id = newId().toHexString();
   await index.put({
-    id, state: 'published', name, description: 'Popis ' + name, genre, authorId: 'jan',
+    id,
+    state: 'published',
+    name,
+    description: 'Popis ' + name,
+    genre,
+    authorId: 'jan',
     publishedAt: publishedAt.toISOString(),
   });
   return id;
@@ -69,10 +78,15 @@ before(async () => {
   await index.remove(deleted);
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });
@@ -81,11 +95,22 @@ test('story/search without criteria lists all published stories, newest first', 
   const res = await search();
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.deepEqual(body.itemList.map((item) => item.name), ['Poslední vlak', 'Ztracený poklad', 'Ztracený důkaz']);
+  assert.deepEqual(
+    body.itemList.map((item) => item.name),
+    ['Poslední vlak', 'Ztracený poklad', 'Ztracený důkaz'],
+  );
   assert.deepEqual(body.pageInfo, { pageIndex: 0, pageSize: 20, total: 3 });
   assert.deepEqual(body.uuAppErrorMap, {});
-  assert.deepEqual(Object.keys(body.itemList[0]).sort(),
-    ['averageRating', 'description', 'genre', 'id', 'name', 'publishedAt', 'ratingCount', 'state']);
+  assert.deepEqual(Object.keys(body.itemList[0]).sort(), [
+    'averageRating',
+    'description',
+    'genre',
+    'id',
+    'name',
+    'publishedAt',
+    'ratingCount',
+    'state',
+  ]);
 });
 
 test('story/search matches part of the name case-insensitively', async () => {
@@ -93,11 +118,23 @@ test('story/search matches part of the name case-insensitively', async () => {
   assert.deepEqual(await names(await search({ query: ' DŮKAZ ' })), ['Ztracený důkaz']);
 });
 
-test('story/search ignores a genre filter, the command searches by name only', async () => {
-  const res = await search({ query: 'Ztracený', genre: 'Detektivka' });
+test('story/search combines title and genre before paging and lists published genres only', async () => {
+  const res = await search({ query: 'Ztracený', genre: 'Detektivka', includeGenres: 'true' });
   const body = await res.json();
-  assert.deepEqual(body.itemList.map((item) => item.name), ['Ztracený poklad', 'Ztracený důkaz']);
-  assert.deepEqual(body.uuAppErrorMap, { unsupportedKeys: { unsupportedKeyList: ['genre'] } });
+  assert.deepEqual(
+    body.itemList.map((item) => item.name),
+    ['Ztracený důkaz'],
+  );
+  assert.deepEqual(body.genreList, ['Detektivka', 'Dobrodružství']);
+  assert.deepEqual(body.uuAppErrorMap, {});
+  const filtered = await (await search({ genre: 'Detektivka', pageSize: 1, pageIndex: 1 })).json();
+  assert.deepEqual(
+    filtered.itemList.map((item) => item.name),
+    ['Ztracený důkaz'],
+  );
+  assert.equal(filtered.pageInfo.total, 2);
+  assert.deepEqual(await names(await search({ genre: 'Neznámý' })), []);
+  assert.equal((await search({ genre: 'x'.repeat(51) })).status, 400);
 });
 
 test('story/search treats blank criteria as no filter', async () => {
@@ -118,7 +155,10 @@ test('story/search returns an empty list when nothing matches', async () => {
 
 test('story/search paginates', async () => {
   const body = await (await search({ pageIndex: '1', pageSize: '2' })).json();
-  assert.deepEqual(body.itemList.map((item) => item.name), ['Ztracený důkaz']);
+  assert.deepEqual(
+    body.itemList.map((item) => item.name),
+    ['Ztracený důkaz'],
+  );
   assert.deepEqual(body.pageInfo, { pageIndex: 1, pageSize: 2, total: 3 });
 });
 

@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { after, afterEach, before, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import react from '@vitejs/plugin-react';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 
 // Routes Story Library, Story Editor and Play in a DOM (jsdom), against the mock API.
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -22,12 +20,10 @@ let router;
 let ui;
 let routes;
 let apiClient;
-let playthrough;
 let mockApi;
 let pathsModule;
 const paths = () => pathsModule.paths;
 const mounted = [];
-const queryClients = [];
 
 const petr = {
   id: '100000000000000000002', name: 'Petr', email: 'petr@example.com', profileList: ['Users'],
@@ -35,21 +31,13 @@ const petr = {
 };
 
 before(async () => {
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    plugins: [react()],
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   const load = (path) => vite.ssrLoadModule(path);
   ({ default: React, act } = await import('react'));
   ({ createRoot } = await import('react-dom/client'));
   router = await import('react-router-dom');
   ui = await load('/src/uve/AppProviders.jsx');
   ({ routes } = await load('/src/uve/routes.jsx'));
-  playthrough = await load('/src/playthrough/index.js');
   apiClient = await load('/src/api/apiClient.js');
   mockApi = await load('/src/api/mockApi.js');
   pathsModule = await load('/src/uve/paths.js');
@@ -57,14 +45,16 @@ before(async () => {
 
 async function unmountAll() {
   while (mounted.length) {
-    const root = mounted.pop();
+    const { root, memory, queryClient } = mounted.pop();
     await act(async () => root.unmount());
+    memory.dispose();
+    queryClient.clear();
   }
 }
 
+afterEach(unmountAll);
+
 after(async () => {
-  await unmountAll();
-  for (const queryClient of queryClients) queryClient.clear();
   await vite.close();
   dom.window.close();
 });
@@ -94,11 +84,10 @@ async function mountApp(path, { user, api = mockApi, mock = false } = {}) {
   await unmountAll();
   document.body.innerHTML = '<div id="root"></div>';
   const queryClient = ui.createQueryClient();
-  queryClients.push(queryClient);
   if (user !== undefined) queryClient.setQueryData(['auth', 'me'], user);
   const memory = router.createMemoryRouter(routes, { initialEntries: [path] });
   const root = createRoot(document.getElementById('root'));
-  mounted.push(root);
+  mounted.push({ root, memory, queryClient });
   await act(async () => {
     root.render(h(ui.AppProviders, { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
       h(router.RouterProvider, { router: memory })));
@@ -146,6 +135,7 @@ test('story library searches by name after typing and keeps the query in the URL
   await type('Hledat příběh', 'drak');
   await settle(() => /nenašli žádný příběh/.test(text()));
   assert.match(text(), /Pro „drak“ jsme nenašli žádný příběh\./);
+  assert.doesNotMatch(text(), /Zatím tu není žádný příběh/);
   assert.equal(where(app), '/stories?q=drak');
   assert.deepEqual(queries.at(-1), { query: 'drak', pageIndex: 0, pageSize: 20 });
 
@@ -319,7 +309,8 @@ test('story editor lets the author edit a scene of a draft and shows the saved s
   assert.equal(buttons('Upravit scénu').length, 0);
   await type('Název scény', 'Nový název');
   await click('Uložit scénu');
-  await settle(() => buttons('Upravit scénu').length === 1);
+  await settle(() => buttons('Upravit scénu').length === 1
+    && sceneCards()[0]?.getAttribute('aria-label') === 'Scéna Nový název');
 
   assert.match(text(), /Scéna byla uložena\./);
   assert.match(text(), /Nový název/);

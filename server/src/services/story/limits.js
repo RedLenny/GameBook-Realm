@@ -1,7 +1,7 @@
 // Limity z Application Modelu (storySchema a sceneSchema – Limit List).
 export const storyLimits = Object.freeze({
-  maxNameLength: 120,
-  maxDescriptionLength: 2000,
+  maxNameLength: 100,
+  maxDescriptionLength: 1000,
   maxGenreLength: 50,
   defaultPageSize: 20,
 });

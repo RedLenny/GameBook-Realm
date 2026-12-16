@@ -1,5 +1,15 @@
 import { publicationPage, publicationPageSize } from '../../shared/publishedStories.js';
 
+// Po uložení hlasu čekáme na potvrzení jen krátce. Zmeškanou aktualizaci
+// zopakuje běžná synchronizace katalogu z uložených hodnocení.
+export const updateStoryRating = (storyClient, data, requestId) =>
+  storyClient.request('/internal/story/updateRating', {
+    method: 'POST',
+    body: data,
+    requestId,
+    timeoutMs: 2000,
+  });
+
 // Reconcile existing data and recover missed notifications. Walk both sorted
 // ID sets in bounded pages. A failed or malformed Story response never counts
 // as evidence that a published story was deleted.
@@ -18,7 +28,19 @@ export async function syncPublishedIndex(index, storyClient) {
     }
     const ids = [...new Set([...local, ...remote.keys()])].sort().slice(0, publicationPageSize);
     if (!ids.length) return;
-    await Promise.all(ids.map((id) => remote.has(id) ? index.put(remote.get(id)) : index.remove(id)));
+    const ratings = await index.getStatsForStories(ids.filter((id) => remote.has(id)));
+    await Promise.all(
+      ids.map(async (id) => {
+        const story = remote.get(id);
+        if (!story) return index.remove(id);
+        const stats = ratings.get(id);
+        if (!stats?.ratingCount) return index.put(story);
+        await index.put({ ...story, ...stats });
+        if ((story.ratingCount ?? 0) < stats.ratingCount) {
+          await updateStoryRating(storyClient, { storyId: id, ...stats });
+        }
+      }),
+    );
     after = ids.at(-1);
   }
 }
@@ -38,5 +60,8 @@ export function startIndexSync(index, storyClient) {
     }
   }
   void run();
-  return () => { stopped = true; clearTimeout(timer); };
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }

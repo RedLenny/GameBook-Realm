@@ -17,7 +17,13 @@ export default function ErrorMessage({ error, title, onRetry, retryLabel = 'Zkus
   return (
     <Alert
       severity="error"
-      action={onRetry && <Button color="inherit" size="small" onClick={onRetry}>{retryLabel}</Button>}
+      action={
+        onRetry && (
+          <Button color="inherit" size="small" onClick={onRetry}>
+            {retryLabel}
+          </Button>
+        )
+      }
     >
       {title && <AlertTitle>{title}</AlertTitle>}
       {errorText(error)}

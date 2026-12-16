@@ -1,9 +1,15 @@
 {
   "name": "gamebook-realm",
   "private": true,
+  "config": {
+    "mongodbMemoryServer": {
+      "version": "7.0.24"
+    }
+  },
   "scripts": {
-    "install:all": "cd server && npm install && cd ../client && npm install",
-    "ci": "npm --prefix server ci && npm --prefix client ci",
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "ci": "npm ci && npm --prefix server ci && npm --prefix client ci",
+    "predev": "node scripts/prepare-dev.mjs",
     "dev": "node scripts/run.mjs --watch --client",
     "start": "node scripts/run.mjs",
     "dev:server": "npm --prefix server run dev",
@@ -14,14 +20,30 @@
     "dev:audit": "npm --prefix server run dev:audit",
     "dev:client": "npm --prefix client run dev",
     "dev:client:mock": "npm --prefix client run dev:mock",
+    "env:seal": "node server/scripts/seal-env.mjs",
     "db:init": "npm --prefix server run db:init",
     "db:seed": "npm --prefix server run db:seed",
+    "db:seed:example": "node server/src/db/init.js --cafe",
+    "audit:archive": "node server/scripts/archive-audit.mjs",
     "db:up": "docker compose up -d --wait mongo",
     "db:down": "docker compose down",
     "db:local": "npm --prefix server run db:local",
     "dev:session": "npm --prefix server run dev:session --",
     "build": "npm --prefix client run build",
     "test": "npm --prefix server test && npm --prefix client test",
-    "check": "npm test && npm run build"
+    "test:e2e": "npm run build && node --test client/e2e/illustrative.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write",
+    "format:check": "prettier --check",
+    "check": "npm run lint && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3"
   }
 }

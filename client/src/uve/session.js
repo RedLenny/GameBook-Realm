@@ -8,7 +8,8 @@ const RETURN_TO_KEY = 'gamebook-realm:returnTo';
 
 // Only addresses inside the app are allowed, so ?returnTo= cannot send the user to another site.
 export function safeReturnTo(value) {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\'))
+    return null;
   if (value === '/login' || value.startsWith('/login?') || value.startsWith('/login/')) return null;
   return value;
 }

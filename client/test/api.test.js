@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createTestServer } from '../vite.testing.mjs';
 import { createApp } from '../../server/src/app.js';
 
 let backend;
@@ -15,13 +14,7 @@ before(async () => {
   await once(backend, 'listening');
   process.env.VITE_API_URL = `http://127.0.0.1:${backend.address().port}`;
 
-  vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    appType: 'custom',
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: null },
-  });
+  vite = await createTestServer();
   httpApi = await vite.ssrLoadModule('/src/api/httpApi.js');
   mockApi = await vite.ssrLoadModule('/src/api/mockApi.js');
 });

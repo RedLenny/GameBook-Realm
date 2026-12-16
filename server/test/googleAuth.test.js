@@ -38,6 +38,7 @@ let base;
 let google;
 let events;
 let auditFails = false;
+let pendingAudit;
 
 before(async () => {
   google = new FakeGoogle({ clientId: config.clientId, clientSecret: config.clientSecret, redirectUri: config.redirectUri });
@@ -48,6 +49,7 @@ before(async () => {
       request: async (path, options) => {
         if (auditFails) throw new Error('audit down');
         events.push({ path, ...options });
+        return pendingAudit;
       },
     },
   };
@@ -155,6 +157,23 @@ test('nedostupný audit přihlášení nezablokuje', async () => {
     assert.equal(res.headers.get('location'), config.frontendUrl);
   } finally {
     auditFails = false;
+  }
+});
+
+test('přihlášení vrátí session i během čekání na zápis auditu', async () => {
+  const s = await start();
+  const { promise, resolve } = Promise.withResolvers();
+  pendingAudit = promise;
+  try {
+    const res = await fetch(`${base}/auth/google/callback?code=good&state=${s.state}`, {
+      redirect: 'manual', headers: { cookie: s.cookie }, signal: AbortSignal.timeout(1500),
+    });
+    assert.equal(res.headers.get('location'), config.frontendUrl);
+    assert.match(cookies(res), /gr_session=/);
+    assert.equal(events.at(-1).requestId, res.headers.get('x-request-id'));
+  } finally {
+    pendingAudit = undefined;
+    resolve();
   }
 });
 

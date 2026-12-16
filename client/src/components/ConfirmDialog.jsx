@@ -1,6 +1,14 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import {
-  Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton,
+  Box,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  IconButton,
 } from '@mui/material';
 import ErrorMessage from './ErrorMessage.jsx';
 import { CloseIcon, WarningIcon } from './icons.jsx';
@@ -13,7 +21,15 @@ import { CloseIcon, WarningIcon } from './icons.jsx';
  * and calls onClose(true) only when the action succeeded. onClose(false) = cancelled.
  */
 export default function ConfirmDialog({
-  open, title, message, details, confirmLabel = 'Potvrdit', cancelLabel = 'Zrušit', destructive = false, onConfirm, onClose,
+  open,
+  title,
+  message,
+  details,
+  confirmLabel = 'Potvrdit',
+  cancelLabel = 'Zrušit',
+  destructive = false,
+  onConfirm,
+  onClose,
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
@@ -36,28 +52,51 @@ export default function ConfirmDialog({
   };
 
   return (
-    <Dialog open={open} onClose={() => !pending && close(false)} aria-labelledby="confirm-dialog-title" maxWidth="xs" fullWidth>
+    <Dialog
+      open={open}
+      onClose={() => !pending && close(false)}
+      aria-labelledby="confirm-dialog-title"
+      maxWidth="xs"
+      fullWidth
+    >
       <DialogTitle id="confirm-dialog-title">{title}</DialogTitle>
-      <IconButton aria-label="Zavřít" onClick={() => close(false)} disabled={pending}
-        sx={{ position: 'absolute', right: 12, top: 12, color: 'text.secondary' }}>
+      <IconButton
+        aria-label="Zavřít"
+        onClick={() => close(false)}
+        disabled={pending}
+        sx={{ position: 'absolute', right: 12, top: 12, color: 'text.secondary' }}
+      >
         <CloseIcon />
       </IconButton>
       <DialogContent>
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
           {destructive && <WarningIcon sx={{ fontSize: 44, color: 'warning.main', flexShrink: 0 }} />}
           <Box>
-            {message && <DialogContentText sx={{ color: 'text.primary', fontSize: '1.05rem' }}>{message}</DialogContentText>}
+            {message && (
+              <DialogContentText sx={{ color: 'text.primary', fontSize: '1.05rem' }}>{message}</DialogContentText>
+            )}
             {[].concat(details ?? []).map((line) => (
-              <DialogContentText key={line} sx={{ mt: 1 }}>{line}</DialogContentText>
+              <DialogContentText key={line} sx={{ mt: 1 }}>
+                {line}
+              </DialogContentText>
             ))}
           </Box>
         </Box>
-        {error && <Box sx={{ mt: 2 }}><ErrorMessage error={error} /></Box>}
+        {error && (
+          <Box sx={{ mt: 2 }}>
+            <ErrorMessage error={error} />
+          </Box>
+        )}
       </DialogContent>
       <DialogActions>
-        <Button variant="outlined" color="inherit" onClick={() => close(false)} disabled={pending}>{cancelLabel}</Button>
+        <Button variant="outlined" color="inherit" onClick={() => close(false)} disabled={pending}>
+          {cancelLabel}
+        </Button>
         <Button
-          variant="contained" color={destructive ? 'error' : 'primary'} onClick={confirm} disabled={pending}
+          variant="contained"
+          color={destructive ? 'error' : 'primary'}
+          onClick={confirm}
+          disabled={pending}
           startIcon={pending ? <CircularProgress size={16} color="inherit" /> : null}
         >
           {confirmLabel}
@@ -76,11 +115,15 @@ export function ConfirmProvider({ children }) {
   const [request, setRequest] = useState(null);
   const resolveRef = useRef(null);
 
-  const confirm = useCallback((options) => new Promise((resolve) => {
-    resolveRef.current?.(false);
-    resolveRef.current = resolve;
-    setRequest(options);
-  }), []);
+  const confirm = useCallback(
+    (options) =>
+      new Promise((resolve) => {
+        resolveRef.current?.(false);
+        resolveRef.current = resolve;
+        setRequest(options);
+      }),
+    [],
+  );
 
   const handleClose = (confirmed) => {
     resolveRef.current?.(confirmed);

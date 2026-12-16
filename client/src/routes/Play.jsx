@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import { Alert, AlertTitle, Box, Button, LinearProgress, Typography } from '@mui/material';
+import { Alert, AlertTitle, Box, Button } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import Loading from '../components/Loading.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import { ExitIcon } from '../components/icons.jsx';
-import { isApiError } from '../api/apiClient.js';
 import PlaythroughError from '../playthrough/PlaythroughError.jsx';
+import Progress from '../playthrough/Progress.jsx';
 import RatingForm from '../playthrough/RatingForm.jsx';
 import SceneCard from '../playthrough/SceneCard.jsx';
-import { CHOOSE_ERRORS, CONTINUE_ERRORS } from '../playthrough/messages.js';
+import { CHOOSE_ERRORS, CONTINUE_ERRORS, isStaleChoice } from '../playthrough/messages.js';
 import { playthroughKey, playthroughListKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
 import { useBreadcrumbSlot } from '../uve/Breadcrumbs.jsx';
@@ -30,13 +30,18 @@ export default function Play() {
   // Resumed = not handed over by the start or a previous decision, so loaded from the saved progress.
   const [resumed, setResumed] = useState(() => !queryClient.getQueryData(key));
   const [changed, setChanged] = useState(false);
-  const playthrough = useQuery({ queryKey: key, queryFn: ({ signal }) => api.playthroughGet(playthroughId, { signal }) });
+  const playthrough = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => api.playthroughGet(playthroughId, { signal }),
+  });
   useBreadcrumbSlot('story', playthrough.data?.playthrough.storyName);
 
   const choose = useMutation({
     mutationFn: (decision) => api.playthroughChooseDecision({ playthroughId, decisionId: decision.id }),
     onMutate: () => setChanged(false),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      // A refresh started when the cached scene opened may still carry the previous scene.
+      await queryClient.cancelQueries({ queryKey: key });
       setResumed(false);
       queryClient.setQueryData(key, data);
       queryClient.invalidateQueries({ queryKey: playthroughListKey });
@@ -44,7 +49,7 @@ export default function Play() {
     },
     onError: (error) => {
       // The playthrough changed elsewhere (another tab): load its current state.
-      if (isApiError(error) && ['playthroughChanged', 'decisionNotFound', 'playthroughNotInProgress'].includes(error.code)) {
+      if (isStaleChoice(error)) {
         setChanged(error.code === 'playthroughChanged');
         playthrough.refetch();
       }
@@ -63,13 +68,21 @@ export default function Play() {
     return (
       <>
         <PageHeader title="Hraní příběhu" />
-        <PlaythroughError error={playthrough.error} messages={CONTINUE_ERRORS} onRetry={() => playthrough.refetch()}
-          actions={(
+        <PlaythroughError
+          error={playthrough.error}
+          messages={CONTINUE_ERRORS}
+          onRetry={() => playthrough.refetch()}
+          actions={
             <>
-              <Button size="small" color="inherit" component={Link} to={paths.myPlaythroughs}>Moje hraní</Button>
-              <Button size="small" color="inherit" component={Link} to={paths.storyLibrary}>Katalog příběhů</Button>
+              <Button size="small" color="inherit" component={Link} to={paths.myPlaythroughs}>
+                Moje hraní
+              </Button>
+              <Button size="small" color="inherit" component={Link} to={paths.storyLibrary}>
+                Katalog příběhů
+              </Button>
             </>
-          )} />
+          }
+        />
       </>
     );
   }
@@ -77,49 +90,56 @@ export default function Play() {
   const { playthrough: run, currentScene, progress } = playthrough.data;
   const finished = run.state === 'finished' || currentScene.type === 'final';
   // A playthrough changed elsewhere is loaded again above, so its error is not shown.
-  const reloaded = isApiError(choose.error) && ['playthroughChanged', 'decisionNotFound', 'playthroughNotInProgress'].includes(choose.error.code);
-  const chooseError = reloaded ? null : choose.error;
+  const chooseError = isStaleChoice(choose.error) ? null : choose.error;
 
   return (
     <>
       <PageHeader
         title={run.storyName ?? 'Hraní příběhu'}
         meta={finished ? 'Dokončeno' : 'Rozehráno'}
-        actions={!finished && (
-          <Button variant="outlined" color="inherit" startIcon={<ExitIcon />} component={Link} to={paths.myPlaythroughs}
-            disabled={choose.isPending}>
-            Uložit a odejít
-          </Button>
-        )}
+        actions={
+          !finished && (
+            <Button
+              variant="outlined"
+              color="inherit"
+              startIcon={<ExitIcon />}
+              component={Link}
+              to={paths.myPlaythroughs}
+              disabled={choose.isPending}
+            >
+              Uložit a odejít
+            </Button>
+          )
+        }
       />
       {progress && <Progress progress={progress} />}
-      {resumed && !finished && <Alert severity="info" sx={{ mb: 2 }}>Pokračujete od naposledy uloženého postupu.</Alert>}
-      {changed && <Alert severity="info" sx={{ mb: 2 }}>{CHOOSE_ERRORS.playthroughChanged.text}</Alert>}
+      {resumed && !finished && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Pokračujete od naposledy uloženého postupu.
+        </Alert>
+      )}
+      {changed && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {CHOOSE_ERRORS.playthroughChanged.text}
+        </Alert>
+      )}
       <SceneCard
         scene={currentScene}
         onChoose={(decision) => choose.mutate(decision)}
         choosingId={choose.isPending ? choose.variables?.id : null}
         disabled={finished}
       >
-        {chooseError && <PlaythroughError error={chooseError} messages={CHOOSE_ERRORS} onRetry={() => choose.mutate(choose.variables)} />}
+        {chooseError && (
+          <PlaythroughError
+            error={chooseError}
+            messages={CHOOSE_ERRORS}
+            onRetry={() => choose.mutate(choose.variables)}
+          />
+        )}
         {finished && <Ending storyId={run.storyId} />}
         {run.state === 'finished' && <RatingForm key={run.id} playthroughId={run.id} storyId={run.storyId} />}
       </SceneCard>
     </>
-  );
-}
-
-function Progress({ progress }) {
-  return (
-    <Box sx={{ mb: 3 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-        <Typography variant="body2" color="text.secondary">
-          Navštíveno scén: {progress.visitedSceneCount} z {progress.totalSceneCount}
-        </Typography>
-        <Typography variant="body2" color="text.secondary">{progress.percent} %</Typography>
-      </Box>
-      <LinearProgress variant="determinate" value={progress.percent} aria-label="Postup příběhem" sx={{ height: 8, borderRadius: 4 }} />
-    </Box>
   );
 }
 
@@ -129,8 +149,12 @@ function Ending({ storyId }) {
       <AlertTitle>Konec příběhu</AlertTitle>
       Dohráli jste příběh. Můžete si zahrát jiný, nebo tento znovu od začátku s jinými rozhodnutími.
       <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
-        <Button size="small" variant="outlined" color="inherit" component={Link} to={paths.story(storyId)}>Hrát znovu</Button>
-        <Button size="small" variant="outlined" color="inherit" component={Link} to={paths.storyLibrary}>Katalog příběhů</Button>
+        <Button size="small" variant="outlined" color="inherit" component={Link} to={paths.story(storyId)}>
+          Hrát znovu
+        </Button>
+        <Button size="small" variant="outlined" color="inherit" component={Link} to={paths.storyLibrary}>
+          Katalog příběhů
+        </Button>
       </Box>
     </Alert>
   );

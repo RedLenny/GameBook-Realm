@@ -6,6 +6,7 @@ export const ENTITY_TYPES = [
   { value: 'decision', label: 'Rozhodnutí' },
   { value: 'playthrough', label: 'Hraní' },
   { value: 'rating', label: 'Hodnocení' },
+  { value: 'profile', label: 'Profil' },
 ];
 
 export const RESULTS = [
@@ -16,20 +17,26 @@ export const RESULTS = [
 
 const OPERATIONS = {
   'story/create': 'Vytvoření příběhu',
+  'story/update': 'Úprava příběhu',
   'story/publish': 'Publikování příběhu',
   'story/delete': 'Smazání příběhu',
+  'story/deleteDraft': 'Smazání konceptu',
   'scene/create': 'Přidání scény',
   'scene/update': 'Úprava scény',
   'scene/delete': 'Odstranění scény',
   'decision/create': 'Přidání rozhodnutí',
+  'decision/update': 'Úprava rozhodnutí',
+  'decision/delete': 'Odstranění rozhodnutí',
   'playthrough/start': 'Zahájení hraní',
   'playthrough/chooseDecision': 'Volba rozhodnutí',
   'playthrough/finish': 'Dohrání příběhu',
   'rating/create': 'Ohodnocení příběhu',
+  'profile/update': 'Změna nastavení správců',
 };
 
 export const entityTypeLabel = (value) => ENTITY_TYPES.find((item) => item.value === value)?.label ?? value;
-export const resultInfo = (value) => RESULTS.find((item) => item.value === value) ?? { value, label: value, color: 'default' };
+export const resultInfo = (value) =>
+  RESULTS.find((item) => item.value === value) ?? { value, label: value, color: 'default' };
 export const operationLabel = (value) => OPERATIONS[value] ?? value;
 
 // "14. 11. 2026 09:26:05" in local time; the exact ISO time is in the cell's title.
@@ -37,8 +44,10 @@ export function formatAuditTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   const pad = (number) => String(number).padStart(2, '0');
-  return `${date.getDate()}. ${date.getMonth() + 1}. ${date.getFullYear()} `
-    + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return (
+    `${date.getDate()}. ${date.getMonth() + 1}. ${date.getFullYear()} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  );
 }
 
 // The filter as it is kept in the URL (?actorId=…&storyId=…&entityType=…&result=…). Unknown values are dropped,

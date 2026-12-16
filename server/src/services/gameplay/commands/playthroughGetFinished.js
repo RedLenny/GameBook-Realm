@@ -12,7 +12,10 @@ const schema = z.object({
 // patří danému hráči a je dokončené. Volá ho Discovery Service před rating/create.
 // Kódy chyb jsou stejné jako v rating/create, Discovery je převezme.
 export function mountPlaythroughGetFinished(router, { playthroughs, token }) {
-  router.get('/playthrough/getFinished', internalAuth(token, { required: true }), commandInput(schema, 'query'),
+  router.get(
+    '/playthrough/getFinished',
+    internalAuth(token, { required: true }),
+    commandInput(schema, 'query'),
     asyncHandler(async (req, res) => {
       const { id, playerId } = req.dtoIn;
       const playthrough = await playthroughs.get(id);
@@ -23,8 +26,10 @@ export function mountPlaythroughGetFinished(router, { playthroughs, token }) {
         throw new AppError(403, 'userNotAuthorized', 'Hraní patří jinému hráči.', { playthroughId: id });
       }
       if (playthrough.state !== 'finished') {
-        throw new AppError(409, 'playthroughNotFinished', 'Hraní není dokončené.',
-          { playthroughId: id, state: playthrough.state });
+        throw new AppError(409, 'playthroughNotFinished', 'Hraní není dokončené.', {
+          playthroughId: id,
+          state: playthrough.state,
+        });
       }
       res.json({
         playthrough: {
@@ -36,5 +41,6 @@ export function mountPlaythroughGetFinished(router, { playthroughs, token }) {
         },
         uuAppErrorMap: req.uuAppErrorMap,
       });
-    }));
+    }),
+  );
 }

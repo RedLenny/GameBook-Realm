@@ -12,5 +12,5 @@ createRoot(document.getElementById('root')).render(
     <AppProviders queryClient={queryClient}>
       <RouterProvider router={router} />
     </AppProviders>
-  </React.StrictMode>
+  </React.StrictMode>,
 );
