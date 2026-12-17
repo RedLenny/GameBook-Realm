@@ -155,7 +155,7 @@ function AuditRow({ record, onFilter }) {
             '& > td:nth-of-type(3)': { gridArea: 'actor', fontWeight: 700 },
             '& > td:nth-of-type(4)': { gridArea: 'action' },
             '& > td:nth-of-type(5)': { gridArea: 'entity', alignSelf: 'center' },
-            '& > td:last-of-type': { gridArea: 'result', textAlign: 'right', maxWidth: 144 },
+            '& > td:last-of-type': { gridArea: 'result', textAlign: 'right', maxWidth: 200 }, // error codes fit on one line
           },
         }}
       >
@@ -166,6 +166,8 @@ function AuditRow({ record, onFilter }) {
             aria-controls={detailId}
             aria-label={open ? 'Skrýt detail záznamu' : 'Zobrazit detail záznamu'}
             onClick={() => setOpen(!open)}
+            // The checkbox cell resets the padding of its content, so the size is set directly (40 px to tap on a phone).
+            sx={{ width: { xs: 40, md: 28 }, height: { xs: 40, md: 28 } }}
           >
             <ChevronIcon
               fontSize="small"

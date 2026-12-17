@@ -148,6 +148,19 @@ test('logging out goes to a plain /login, without returnTo for the next user', a
   assert.equal(memory.state.location.search, '');
 });
 
+test('clamped text offers "Zobrazit celý popis" only for a long text and toggles it', async () => {
+  await mount(h(components.ClampedText, { text: 'Dlouhý popis. '.repeat(25) }), { user: null });
+  assert.equal(button('Zobrazit celý popis').getAttribute('aria-expanded'), 'false');
+  await click('Zobrazit celý popis');
+  assert.equal(button('Zobrazit méně').getAttribute('aria-expanded'), 'true');
+  await click('Zobrazit méně');
+  assert.ok(button('Zobrazit celý popis'));
+
+  await mount(h(components.ClampedText, { text: 'Krátký popis.' }), { user: null });
+  assert.match(text(), /Krátký popis\./);
+  assert.equal(button('Zobrazit celý popis'), undefined);
+});
+
 test('confirm dialog waits for the action, keeps a failure visible and closes after success', async () => {
   const closed = [];
   let attempt = 0;
