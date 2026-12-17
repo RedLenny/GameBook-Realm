@@ -430,6 +430,71 @@ test('retrying a lost reply once creates only one draft, scene and decision, the
   assert.equal((await stack.daos.story.scenes.listByStory(id)).length, 0);
 });
 
+test('lost replies for delete, publish and rate recover the state saved by the backend', async (t) => {
+  const { story: draft } = await expectOk(
+    await stack.post('/api/stories/story/create', { name: 'Ověření uložených změn' }),
+    201,
+  );
+  const storyId = draft.id;
+  const add = async (name, type) => {
+    const { scene } = await expectOk(
+      await stack.post('/api/stories/scene/create', { storyId, name, content: 'Text scény.', type }),
+      201,
+    );
+    return scene.id;
+  };
+  const initialId = await add('Začátek zkoušky', 'initial');
+  const finalId = await add('Konec zkoušky', 'final');
+  const unusedId = await add('Scéna ke smazání', 'regular');
+  const choice = 'Dokončit zkoušku';
+  await expectOk(
+    await stack.post('/api/stories/decision/create', { sceneId: initialId, targetSceneId: finalId, text: choice }),
+    201,
+  );
+  const pageFor = await openBrowser(t);
+  const jan = await pageFor('Jan');
+  const petr = await pageFor('Petr');
+  const replies = [];
+  const dropReply = (page, path) =>
+    page.route(
+      '**/api/' + path,
+      async (route) => {
+        const reply = await route.fetch();
+        replies.push(reply.status());
+        await route.abort('failed');
+      },
+      { times: 1 },
+    );
+
+  await jan.goto(stack.gateway + '/editor/' + storyId + '?scene=' + unusedId);
+  await detail(jan, 'Scéna ke smazání').waitFor();
+  await dropReply(jan, 'stories/scene/delete');
+  await press(jan, 'Smazat scénu');
+  await press(jan.getByRole('dialog'), 'Smazat');
+  await detail(jan, 'Začátek zkoušky').waitFor();
+  await visible(jan, 'Scéna byla smazána.');
+  assert.equal(await stack.daos.story.scenes.get(unusedId), null);
+
+  await dropReply(jan, 'stories/story/publish');
+  await press(jan, 'Publikovat příběh');
+  await press(jan.getByRole('dialog'), 'Publikovat');
+  await visible(jan, 'Příběh je publikovaný, jeho scény a rozhodnutí už nelze měnit.');
+  assert.equal(await button(jan, 'Publikovat příběh').count(), 0);
+
+  await petr.goto(stack.gateway + '/stories/' + storyId);
+  await press(petr, 'Začít hrát');
+  await press(petr, choice);
+  await visible(petr, 'Konec příběhu');
+  await dropReply(petr, 'discovery/rating/create');
+  await petr.locator('label').filter({ hasText: '4 z 5 hvězdiček' }).first().click();
+  await press(petr, 'Odeslat hodnocení');
+  await visible(petr, 'Tento příběh jste už ohodnotili.');
+  assert.equal(await button(petr, 'Odeslat hodnocení').count(), 0);
+  const saved = await expectOk(await stack.get('/api/discovery/rating/getMine', { storyId }, { as: 'petr' }));
+  assert.equal(saved.stars, 4);
+  assert.deepEqual(replies, [200, 200, 201]);
+});
+
 test('the café example covers both endings, filters, direct play, skipping a vote and moderator cleanup', async (t) => {
   const pageFor = await openBrowser(t);
   const author = await pageFor('Jan');

@@ -20,6 +20,11 @@ export class ApiError extends Error {
 
 export const isApiError = (error) => error instanceof ApiError;
 
+// A write may have reached the service even if we did not receive a usable reply.
+export function isUncertainWrite(error) {
+  return isApiError(error) && (error.status === 0 || error.status >= 500 || error.code === 'INVALID_RESPONSE');
+}
+
 const unauthorizedListeners = new Set();
 
 // Called with the ApiError whenever a request returns 401 (session missing or expired),

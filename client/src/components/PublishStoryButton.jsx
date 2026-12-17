@@ -1,9 +1,11 @@
 import { Alert, AlertTitle, Box, Button } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { isUncertainWrite } from '../api/apiClient.js';
 import { storyKey, storyListKey, storySearchListKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
 import { useConfirm } from './ConfirmDialog.jsx';
 import { useMessages } from './Messages.jsx';
+import { refreshStory } from './authoring.js';
 
 const issueText = {
   missingInitialScene: 'Přidejte úvodní scénu.',
@@ -83,6 +85,10 @@ export default function PublishStoryButton({ storyId, scenes = [], onIssues }) {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const key = storyKey(storyId);
+  const refreshLists = () => {
+    queryClient.invalidateQueries({ queryKey: storyListKey });
+    queryClient.invalidateQueries({ queryKey: storySearchListKey });
+  };
   const publish = useMutation({
     mutationFn: () => api.storyPublish(storyId),
     onMutate: () => onIssues([]),
@@ -90,15 +96,22 @@ export default function PublishStoryButton({ storyId, scenes = [], onIssues }) {
       await queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, (current) => ({ ...current, story: { ...current?.story, ...story } }));
       queryClient.invalidateQueries({ queryKey: key });
-      queryClient.invalidateQueries({ queryKey: storyListKey });
-      queryClient.invalidateQueries({ queryKey: storySearchListKey });
+      refreshLists();
       if (uuAppErrorMap?.storyIndexUpdateFailed) {
         messages.warning('Příběh byl publikován. V katalogu se zobrazí později.');
       } else {
         messages.success('Příběh byl publikován.');
       }
     },
-    onError: (error) => {
+    onError: async (error) => {
+      if (isUncertainWrite(error)) {
+        const fresh = await refreshStory(api, queryClient, storyId);
+        if (fresh?.story.state === 'published') {
+          refreshLists();
+          messages.success('Příběh je publikovaný.');
+          return;
+        }
+      }
       if (error.code === 'publishCheckFailed' && error.details?.issueList?.length) {
         // The check may refer to a scene that was just added or renamed in another window.
         queryClient.invalidateQueries({ queryKey: key });
@@ -107,8 +120,7 @@ export default function PublishStoryButton({ storyId, scenes = [], onIssues }) {
       }
       if (error.code === 'storyAlreadyPublished') {
         queryClient.invalidateQueries({ queryKey: key });
-        queryClient.invalidateQueries({ queryKey: storyListKey });
-        queryClient.invalidateQueries({ queryKey: storySearchListKey });
+        refreshLists();
       }
       messages.error(error);
     },

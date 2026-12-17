@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Alert, Box, Button, Rating, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { isUncertainWrite } from '../api/apiClient.js';
 import { paths } from '../uve/paths.js';
 import ErrorMessage from '../components/ErrorMessage.jsx';
 import { useApi } from '../uve/ApiContext.jsx';
@@ -25,15 +26,24 @@ export default function RatingForm({ playthroughId, storyId }) {
     queryFn: ({ signal }) => api.ratingGetMine(storyId, { signal }),
     enabled: Boolean(user && story.data && !own),
   });
+  const refreshStats = () => {
+    queryClient.invalidateQueries({ queryKey: ratingStatsKey(storyId) });
+    queryClient.invalidateQueries({ queryKey: storySearchListKey });
+  };
   const rating = useMutation({
     mutationFn: (value) => api.ratingCreate({ playthroughId, stars: value }),
     onSuccess: (_data, value) => {
       queryClient.setQueryData(voteKey, { storyId, stars: value });
-      queryClient.invalidateQueries({ queryKey: ratingStatsKey(storyId) });
-      queryClient.invalidateQueries({ queryKey: storySearchListKey });
+      refreshStats();
     },
-    onError: (error) => {
-      if (error.code === 'ratingAlreadyExists') queryClient.invalidateQueries({ queryKey: voteKey });
+    onError: async (error) => {
+      if (error.code === 'ratingAlreadyExists') {
+        queryClient.invalidateQueries({ queryKey: voteKey });
+        refreshStats();
+      } else if (isUncertainWrite(error)) {
+        const { data: saved } = await vote.refetch();
+        if (saved?.stars) refreshStats();
+      }
     },
   });
 

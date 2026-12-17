@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
+import { isUncertainWrite } from '../api/apiClient.js';
 import { storyKey, storyListKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
 import { useConfirm } from './ConfirmDialog.jsx';
 import { useMessages } from './Messages.jsx';
+import { refreshStory } from './authoring.js';
 
 export default function DeleteSceneButton({ scene, sceneList, onDeleted, onSelect }) {
   const { api } = useApi();
@@ -13,6 +15,12 @@ export default function DeleteSceneButton({ scene, sceneList, onDeleted, onSelec
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [showLinks, setShowLinks] = useState(false);
+
+  const finish = () => {
+    queryClient.invalidateQueries({ queryKey: storyListKey });
+    onDeleted?.();
+    messages.success('Scéna byla smazána.');
+  };
 
   if (scene.type === 'initial') {
     return (
@@ -88,10 +96,15 @@ export default function DeleteSceneButton({ scene, sceneList, onDeleted, onSelec
         return { ...current, sceneList, story: { ...current.story, sceneCount: sceneList.length } };
       });
       queryClient.invalidateQueries({ queryKey: key });
-      queryClient.invalidateQueries({ queryKey: storyListKey });
-      onDeleted?.();
-      messages.success('Scéna byla smazána.');
+      finish();
     } catch (error) {
+      if (isUncertainWrite(error)) {
+        const fresh = await refreshStory(api, queryClient, scene.storyId);
+        if (fresh?.sceneList && !fresh.sceneList.some(({ id }) => id === scene.id)) {
+          finish();
+          return;
+        }
+      }
       // Another editor may have removed the scene, changed its type or published the story.
       if (
         [

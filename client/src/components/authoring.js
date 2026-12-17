@@ -1,6 +1,20 @@
 import { useRef } from 'react';
 import { storyKey, storyListKey } from '../playthrough/queries.js';
 
+// Reconcile an uncertain write without replacing the editor with a query error
+// if the follow-up read also fails.
+export async function refreshStory(api, queryClient, storyId) {
+  const key = storyKey(storyId);
+  try {
+    const data = await api.storyGet(storyId);
+    await queryClient.cancelQueries({ queryKey: key, exact: true });
+    queryClient.setQueryData(key, data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 // The gateway names invalid fields in three maps. Older mock responses use a list.
 export function invalidFields(error, names) {
   if (error.code !== 'invalidDtoIn') return {};
