@@ -131,6 +131,10 @@ Klient může běžet nad mock daty, aby šel vyvíjet bez backendu. Implementac
 
 Zdroj dat určuje `VITE_USE_MOCK`, zkratka je `npm run dev:client:mock` (soubor `client/.env.mock`). Při vývoji jde zdroj přepnout i checkboxem v aplikaci. Volba platí jen v aktuálním tabu a do jeho zavření má přednost před env. V buildu checkbox není.
 
+## REST API
+
+Všechny veřejné příkazy (adresy, dtoIn, dtoOut, chybové kódy) jsou popsané v [API.md](API.md). Pro ruční testování je Postman kolekce ve složce `postman/`.
+
 ## API klient (frontend)
 
 Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo přes `fetch`.
