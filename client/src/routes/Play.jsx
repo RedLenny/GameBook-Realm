@@ -58,15 +58,15 @@ export default function Play() {
 
   if (playthrough.isPending) {
     return (
-      <>
+      <ReadingColumn>
         <PageHeader title="Hraní příběhu" />
         <Loading label="Načítám hraní…" />
-      </>
+      </ReadingColumn>
     );
   }
   if (playthrough.isError) {
     return (
-      <>
+      <ReadingColumn>
         <PageHeader title="Hraní příběhu" />
         <PlaythroughError
           error={playthrough.error}
@@ -83,7 +83,7 @@ export default function Play() {
             </>
           }
         />
-      </>
+      </ReadingColumn>
     );
   }
 
@@ -93,7 +93,7 @@ export default function Play() {
   const chooseError = isStaleChoice(choose.error) ? null : choose.error;
 
   return (
-    <>
+    <ReadingColumn>
       <PageHeader
         title={run.storyName ?? 'Hraní příběhu'}
         meta={finished ? 'Dokončeno' : 'Rozehráno'}
@@ -139,8 +139,13 @@ export default function Play() {
         {finished && <Ending storyId={run.storyId} />}
         {run.state === 'finished' && <RatingForm key={run.id} playthroughId={run.id} storyId={run.storyId} />}
       </SceneCard>
-    </>
+    </ReadingColumn>
   );
+}
+
+// Scene text is read line by line, so on wide screens the page keeps a comfortable line length.
+function ReadingColumn({ children }) {
+  return <Box sx={{ maxWidth: 880, mx: 'auto' }}>{children}</Box>;
 }
 
 function Ending({ storyId }) {

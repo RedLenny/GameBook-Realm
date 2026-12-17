@@ -241,6 +241,22 @@ test('a draft story cannot be started and the detail works without rating', asyn
   assert.ok(document.querySelector(`a[href="/editor/${STORY}"]`));
 });
 
+test('a long description can be opened in full on a phone, a short one has no toggle', async () => {
+  const long = { id: STORY, name: 'Dlouhý popis', description: 'Popis příběhu. '.repeat(30), state: 'published' };
+  await mountApp(`/stories/${STORY}`, { user: petr, api: api({ storyGet: async () => ({ story: long }) }) });
+  await settle(() => document.querySelector('h1')?.textContent === 'Dlouhý popis');
+  assert.equal(buttons('Zobrazit celý popis')[0].getAttribute('aria-expanded'), 'false');
+  await click('Zobrazit celý popis');
+  assert.equal(buttons('Zobrazit méně')[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(buttons('Začít hrát').length, 1);
+
+  await unmountAll();
+  const short = { ...long, name: 'Krátký popis', description: 'Krátký popis.' };
+  await mountApp(`/stories/${STORY}`, { user: petr, api: api({ storyGet: async () => ({ story: short }) }) });
+  await settle(() => document.querySelector('h1')?.textContent === 'Krátký popis');
+  assert.equal(buttons('Zobrazit celý popis').length, 0);
+});
+
 test('an unknown story shows the error with retry', async () => {
   await mountApp('/stories/6720a1f0c2b5a1d3e4f5ffff', { user: petr });
   await settle(() => /Příběh se nepodařilo načíst/.test(text()));

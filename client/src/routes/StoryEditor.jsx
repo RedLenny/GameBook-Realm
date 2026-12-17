@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader.jsx';
 import AddDecisionButton, { DecisionActions } from '../components/DecisionForm.jsx';
+import ClampedText from '../components/ClampedText.jsx';
 import DeleteStoryButton from '../components/DeleteStoryButton.jsx';
 import DeleteSceneButton from '../components/DeleteSceneButton.jsx';
 import PublishStoryButton, { PublicationIssues } from '../components/PublishStoryButton.jsx';
@@ -105,9 +106,12 @@ function Editor({ story, sceneList }) {
     <>
       {header}
       {story.description && (
-        <Typography color="text.secondary" sx={{ mt: -2, mb: 3, whiteSpace: 'pre-line' }}>
-          {story.description}
-        </Typography>
+        <ClampedText
+          key={story.id}
+          text={story.description}
+          sx={{ mt: -2, mb: 3 }}
+          textSx={{ color: 'text.secondary' }}
+        />
       )}
       {!draft && (
         <Alert severity="info" sx={{ mb: 3 }}>

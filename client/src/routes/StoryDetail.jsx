@@ -1,6 +1,7 @@
 import { Alert, Box, Button, CircularProgress, Divider, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import ClampedText from '../components/ClampedText.jsx';
 import DeleteStoryButton from '../components/DeleteStoryButton.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import QueryState from '../components/QueryState.jsx';
@@ -106,9 +107,12 @@ function Detail({ story }) {
           <BookIcon sx={{ fontSize: 72, opacity: 0.7 }} />
         </Box>
         <Box>
-          <Typography sx={{ whiteSpace: 'pre-line', fontSize: '1.05rem', mb: 3 }}>
-            {story.description || 'Příběh nemá popis.'}
-          </Typography>
+          <ClampedText
+            key={story.id}
+            text={story.description || 'Příběh nemá popis.'}
+            sx={{ mb: 3 }}
+            textSx={{ fontSize: '1.05rem' }}
+          />
 
           {published ? (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
