@@ -119,11 +119,11 @@ V kořeni projektu spusť `npm run lint`. Pro formátování vybraného souboru 
 Provoz na jednom hostiteli využívá stejných pět procesů jako lokální vývoj. Služby poslouchají na `127.0.0.1` a veřejná HTTPS adresa vede pouze na gateway.
 
 1. Připrav Node.js 22.12+ a MongoDB. V kořeni spusť `npm --prefix server ci --omit=dev`, `npm --prefix client ci --include=dev` a `npm run build`. Pro tento build ponech `VITE_API_URL` prázdné a `VITE_USE_MOCK=false`.
-2. Za běhu nastav `NODE_ENV=production`, `SERVE_CLIENT=true`, adresu `HOST` a přidělený `PORT`. Nastav `FRONTEND_URL` a `CORS_ORIGIN` na veřejný HTTPS origin bez závěrečného lomítka. V Google OAuth zaregistruj stejný origin s cestou `/api/auth/google/callback` a tuto adresu použij jako `GOOGLE_REDIRECT_URI`.
+2. Za běhu nastav `NODE_ENV=production`, `SERVE_CLIENT=true`, `HOST=0.0.0.0` a přidělený `PORT`. Bez `HOST=0.0.0.0` poslouchá gateway jen na `127.0.0.1` (výchozí hodnota) a zvenku není dostupná. Nastav `FRONTEND_URL` a `CORS_ORIGIN` na veřejný HTTPS origin bez závěrečného lomítka. V Google OAuth zaregistruj stejný origin s cestou `/api/auth/google/callback` a tuto adresu použij jako `GOOGLE_REDIRECT_URI`.
 3. V úložišti tajných hodnot prostředí nastav `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` a `MONGODB_URI`. Ověř `MONGODB_DB_PREFIX` a případné účty `AUTHORITIES`. Přístup k databázi potřebuje server, do klienta tajné hodnoty nepatří.
 4. Pro cílovou databázi spusť `npm run db:init`, potom `npm start`. Pro nový build musí být k dispozici celý adresář `client/dist`. Po startu ověř `npm run smoke -- https://adresa-aplikace` a v prohlížeči ověř přihlášení, obnovení stránky a odhlášení.
 
-Při samostatném nasazení služeb lze použít `npm --prefix server run start:story`, `start:gameplay`, `start:discovery`, `start:audit` a `start:gateway`. Nastav jim společný `INTERNAL_SERVICE_TOKEN` a interní adresy `*_SERVICE_URL`. Služba Story řadí zápisy do téhož příběhu v rámci jednoho procesu. Při odděleném hostování klienta vypni `SERVE_CLIENT`, na webu přesměruj `/api` na gateway a ostatní adresy obrazovek na `index.html`.
+Při samostatném nasazení služeb lze použít `npm --prefix server run start:story`, `start:gameplay`, `start:discovery`, `start:audit` a `start:gateway`. Nastav jim společný `INTERNAL_SERVICE_TOKEN`, interní adresy `*_SERVICE_URL` a `SERVICE_HOST=0.0.0.0`, jinak služby poslouchají jen na `127.0.0.1` a ostatní je nezastihnou. Služba Story řadí zápisy do téhož příběhu v rámci jednoho procesu, proto musí běžet v jediné instanci. Při odděleném hostování klienta vypni `SERVE_CLIENT`, na webu přesměruj `/api` na gateway a ostatní adresy obrazovek na `index.html`.
 
 ## Mock nebo backend
 
