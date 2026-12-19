@@ -61,7 +61,7 @@ Pro vlastní konfiguraci zkopíruj `.env.example` do `.env.local` v dané složc
 | `CLIENT_PORT` | client | `5173` | port vývojového serveru Vite |
 | `VITE_USE_MOCK` | client | `false` | `true` nebo `1` zapne mock data |
 | `VITE_API_URL` | client | prázdné | adresa backendu, prázdné znamená relativní `/api` |
-| `PROXY_TARGET` | client | `http://localhost:3001` | kam dev server přeposílá `/api` |
+| `PROXY_TARGET` | client | `http://127.0.0.1:3001` | kam dev server přeposílá `/api` |
 
 Po změně účtů správců restartuj gateway. Profil se vyhodnotí znovu při dalším požadavku. Přehled auditu zaznamenává změny seznamu správců bez zveřejnění e-mailů. Stav spojení se všemi čtyřmi databázemi ověříš na `/api/ready?database=true`. Pro kontrolu velikosti auditu slouží `npm run audit:archive` (viz [skript pro archivaci](server/scripts/archive-audit.mjs)).
 
