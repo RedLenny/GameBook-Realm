@@ -14,6 +14,7 @@ import { createServiceClient } from '../../server/src/shared/serviceClient.js';
 // commands, including a service that is down, gets its message from the BUCs (messages.js), not a generic one.
 
 const PREFIX = 'feplaythrough';
+// eslint-disable-next-line react-hooks/rules-of-hooks
 const stack = useStack(PREFIX);
 const PETR = '100000000000000000002';
 const OTHER = '100000000000000000003';
