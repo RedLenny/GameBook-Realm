@@ -14,3 +14,4 @@ export { default as StoryGraph } from './StoryGraph.jsx';
 export { default as StorySearchBar, maxSearchLength } from './StorySearchBar.jsx';
 export { default as StoryCard } from './StoryCard.jsx';
 export { default as StoryList } from './StoryList.jsx';
+export { default as ClampedText } from './ClampedText.jsx';
