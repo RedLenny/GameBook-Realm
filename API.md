@@ -1,6 +1,6 @@
 # Gamebook Realm – veřejné REST API
 
-Popis všech veřejných příkazů, které frontend (nebo Postman) volá přes API gateway. Vychází z Application Modelu (Command List) a z kódu v `server/src` (stav S3).
+Popis aplikačních příkazů, které frontend (nebo Postman) volá přes API gateway. Vychází z Application Modelu (Command List) a z implementace v `server/src/app.js` a jednotlivých službách.
 Interní příkazy mezi službami (`/internal/...`) nejsou veřejné a gateway je nepřeposílá.
 
 - Základní adresa: `http://localhost:3001` lokálně, ve frontendu relativně `/api` (dev server ji přeposílá na gateway).
@@ -26,16 +26,17 @@ Interní příkazy mezi službami (`/internal/...`) nejsou veřejné a gateway j
 
 | Profil | Kdo | Co smí |
 | --- | --- | --- |
-| `Users` | každý přihlášený účet Google | tvorba vlastních příběhů, hraní, hodnocení |
-| `Authorities` | účty z proměnné `AUTHORITIES` | navíc moderace (čtení cizích konceptů, mazání příběhů) a audit log |
+| `Users` | každý přihlášený uživatel | tvorba vlastních příběhů, hraní, hodnocení |
+| `Authorities` | účty z proměnných `AUTHORITIES` a `AUTHORITIES_EMAILS`, v demo režimu Správce | navíc moderace (čtení cizích konceptů, mazání příběhů) a audit log |
 
 - Přihlášení drží podepsaná session cookie (HttpOnly), kterou nastaví `/api/auth/google/callback`. Klient ji posílá automaticky (`credentials: 'include'`).
 - Všechny příkazy v kapitolách 3–6 vyžadují přihlášení. Bez platné session vrací gateway `401 NOT_AUTHENTICATED`.
 - Gateway předává službám id a profily uživatele v hlavičkách `x-player-id` a `x-player-profiles`; klient je neposílá a gateway je od klienta nepřijme.
+- Frontend po ověření uživatele posílá `x-session-user` s jeho očekávaným ID. Při změně účtu v jiné záložce gateway vrátí `401 SESSION_CHANGED` a původní session cookie nemaže.
 
 ### Adresy příkazů
 
-Každý příkaz má dvě rovnocenné adresy se stejnými kontrolami:
+Aplikační příkazy Story, Gameplay, Discovery a Audit mají dvě adresy se stejnými kontrolami:
 
 | Služba | Hlavní adresa | Krátká adresa podle Application Modelu |
 | --- | --- | --- |
@@ -45,6 +46,7 @@ Každý příkaz má dvě rovnocenné adresy se stejnými kontrolami:
 | Audit | `/api/audit/audit/list` | `/audit/list` |
 
 Frontend používá hlavní adresy (`client/src/api/httpApi.js`). V tomto dokumentu jsou uvedené hlavní adresy.
+Krátké adresy podle Application Modelu překládají kódy chyb `storyNotEditable` na `storyPublished`, `storyAlreadyPublished` na `storyNotConcept` a u `/playthrough/get` také `sceneLoadFailed` na `playthroughLoadFailed`. Stavové HTTP kódy se nemění.
 
 ### dtoIn
 
@@ -56,7 +58,7 @@ Frontend používá hlavní adresy (`client/src/api/httpApi.js`). V tomto dokume
 
 ### dtoOut
 
-Úspěšná odpověď je JSON objekt příkazu a vždy obsahuje `uuAppErrorMap` (varování, prázdný objekt = bez varování).
+Úspěšná JSON odpověď aplikačních příkazů Story, Gameplay, Discovery a Audit obsahuje `uuAppErrorMap` (varování, prázdný objekt = bez varování). Přihlášení a provozní endpointy mají vlastní tvar odpovědi.
 Seznamy vrací `{ itemList, pageInfo: { pageIndex, pageSize, total }, uuAppErrorMap }`.
 
 ### Chyby
@@ -74,7 +76,7 @@ Každá chyba má stejný tvar:
 
 - `error` je text pro uživatele (česky), `code` je stabilní kód pro program, `details` je nepovinné.
 - `requestId` dohledá požadavek v lozích (posílá se i v hlavičce odpovědi `x-request-id`; klient může vlastní id poslat ve stejné hlavičce).
-- `4xx` = chyba vstupu nebo oprávnění (nemá smysl opakovat), `5xx` / `503` = technická chyba (lze zkusit znovu).
+- `4xx` zpravidla znamená chybu vstupu, oprávnění nebo konflikt stavu. Při konfliktu může být nutné znovu načíst data. Po technické chybě nebo ztrátě odpovědi může být zápis už uložen, proto jeho stav nejprve ověř čtecím příkazem.
 
 ### Opakované odeslání (`requestKey`)
 
@@ -92,6 +94,7 @@ Stejný klíč s jinými daty vrací `409 requestKeyConflict`.
 | GET | `/api/auth/google/callback` | Návrat z Googlu. Ověří přihlášení, nastaví session cookie a přesměruje na frontend. Při chybě přesměruje na `/login?error=<kód>`. |
 | GET | `/api/auth/me` | Přihlášený uživatel. |
 | POST | `/api/auth/logout` | Odhlášení, smaže session cookie. Odpověď `204` bez těla. |
+| POST | `/api/auth/demo` | Pouze při izolovaném lokálním demo běhu. JSON `{ "account": "jan" }` (nebo `petr`, `moderator`), povolený lokální origin a odpověď `204` s session cookie. |
 
 `GET /api/auth/me` – dtoOut:
 
@@ -106,7 +109,7 @@ Stejný klíč s jinými daty vrací `409 requestKeyConflict`.
 }
 ```
 
-Chyby: `401 NOT_AUTHENTICATED` (nepřihlášen), `401 SESSION_CHANGED` (v jiné záložce se změnil uživatel), `503 AUTH_NOT_CONFIGURED` (chybí nastavení Google OAuth).
+Chyby: `401 NOT_AUTHENTICATED` (nepřihlášen), `401 SESSION_CHANGED` (v jiné záložce se změnil uživatel). Endpointy přihlášení Google vrací `503 AUTH_NOT_CONFIGURED`, pokud chybí jejich konfigurace. `/api/auth/me` a `/api/auth/logout` fungují i bez Google OAuth.
 
 ---
 
@@ -134,7 +137,7 @@ Detail příběhu. Koncept vidí jen autor a `Authorities`, ostatním se tvář�
 | `id` | ObjectId | povinné |
 | `sceneOffset` | celé číslo ≥ 0 | od které scény (výchozí 0), viz `nextSceneOffset` |
 
-dtoOut: `{ story, sceneCount, sceneList?, nextSceneOffset?, uuAppErrorMap }`. Scény se vrací po stránkách (max. 250 scén nebo ~3 MB); když je `nextSceneOffset`, klient si načte další část.
+dtoOut: `{ story, sceneList?, nextSceneOffset?, uuAppErrorMap }`, počet scén je v `story.sceneCount`. Scény se vrací po stránkách (max. 250 scén nebo ~3 MiB). Pokud je `nextSceneOffset`, klient si načte další část. Klient při stránkování ověřuje počet scén, jejich jedinečná ID, stav a čas poslední změny příběhu.
 
 Chyby: `404 storyNotFound`, `500 storyLoadFailed`.
 
@@ -171,11 +174,11 @@ dtoOut: `{ story, uuAppErrorMap }`. Chyby: `404 storyNotFound`, `403 userNotAuth
 
 ### `POST /api/stories/story/publish`
 
-Publikace konceptu. Před publikací se kontroluje struktura příběhu.
+Publikace konceptu. Příběh potřebuje úvodní scénu, alespoň jednu koncovou scénu a cestu z každé nekoncové scény k některému konci. Cykly s cestou ke konci jsou povolené. Scéna, která je nedosažitelná z úvodní scény, ale má vlastní cestu ke konci, neblokuje publikaci. Editor na ni upozorňuje před potvrzením. Po publikaci autor už nemůže upravovat obsah.
 
 dtoIn: `storyId` (povinné). dtoOut: `{ story, uuAppErrorMap }` (stav `published`).
 
-Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyAlreadyPublished`, `500 storyPublishFailed` a `409 publishCheckFailed` se seznamem problémů:
+Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyAlreadyPublished`, `500 storyLoadFailed`, `500 sceneLoadFailed`, `500 storyPublishFailed` a `409 publishCheckFailed` se seznamem problémů:
 
 ```json
 {
@@ -191,13 +194,14 @@ Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyAlreadyPublished`
 ```
 
 Kódy v `issueList`: `missingInitialScene`, `missingFinalScene`, `invalidDecision` (rozhodnutí vede na neexistující scénu nebo je v koncové scéně, má i `decisionId`), `deadEndScene` (ze scény se nedá dojít do konce).
+Varování `storyIndexUpdateFailed` znamená, že publikace proběhla, ale aktualizace katalogu selhala. Discovery index doplní později.
 
 ### `POST /api/stories/story/deleteDraft` a `POST /api/stories/story/delete`
 
 - `story/deleteDraft`: autor smaže vlastní koncept.
 - `story/delete`: moderátor (`Authorities`) smaže jakýkoli příběh včetně publikovaného; s ním se smažou i hraní a hodnocení.
 
-dtoIn: `id`. dtoOut: `{ deletedStoryId, …počty smazaných záznamů, uuAppErrorMap }`.
+dtoIn: `id`. dtoOut: `{ deletedStoryId, sceneCount, playthroughCount, ratingCount, uuAppErrorMap }`.
 Když ostatní služby ještě nepotvrdily smazání, vrací `202 { storyId, pending: true }` s varováním `deletionPending`; příběh už ale není dostupný a smazání se dokončí samo.
 
 Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable` (deleteDraft na publikovaný příběh), `409 storyChanged`, `500 storyDeleteFailed`.
@@ -222,9 +226,10 @@ Chyby: `404 sceneNotFound`, `404 storyNotFound`, `403 userNotAuthorized`, `409 s
 
 ### `POST /api/stories/scene/delete`
 
-dtoIn: `id` (povinné), `removeIncomingDecisions` (boolean, smaže i rozhodnutí z jiných scén, která na scénu vedou).
-dtoOut: `{ deletedSceneId, storyId, removedIncomingDecisionCount, uuAppErrorMap }`.
-Chyby: `404 sceneNotFound`, `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 sceneIsInitial` (úvodní scénu nelze smazat), `500 sceneDeleteFailed`.
+dtoIn: `id` (povinné ID scény). Z důvodu kompatibility server přijímá i nepovinný boolean `removeIncomingDecisions`, jeho hodnota nemá vliv na mazání.
+dtoOut: `{ deletedSceneId, storyId, removedIncomingDecisionCount, uuAppErrorMap }`, `removedIncomingDecisionCount` je vždy 0.
+Při existenci příchozích rozhodnutí vrací `409 sceneHasIncomingDecisions`, v `details` je `id`, `incomingDecisionCount` a `incomingDecisionList` s nejvýše 100 položkami tvaru `{ sceneId, sceneName, decisionId, text }`. Autor musí nejprve příchozí volby odstranit nebo přesměrovat pomocí `decision/delete` nebo `decision/update`.
+Chyby: `404 sceneNotFound`, `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 sceneIsInitial` (úvodní scénu nelze smazat), `409 sceneHasIncomingDecisions`, `500 sceneDeleteFailed`.
 
 ### `POST /api/stories/decision/create`, `decision/update`, `decision/delete`
 
@@ -247,7 +252,7 @@ Profily `Users` a `Authorities`. Hraní (`playthrough`) patří jednomu hráči.
 playthrough  { id, storyId, storyName, state: "inProgress" | "finished" | "abandoned",
                currentSceneId, startedAt, updatedAt, finishedAt, history? }
 currentScene { id, name, content, type, decisionList: [ { id, text } ] }   // bez cílů rozhodnutí
-progress     { visitedSceneCount, totalSceneCount, percent }
+progress     { visitedSceneCount, totalSceneCount, percent } | null
 ```
 
 ### `POST /api/playthroughs/start`
@@ -258,7 +263,7 @@ dtoIn: `storyId` (povinné), `restart` (boolean, výchozí `false`; `true` ukon�
 dtoOut `201`: `{ playthrough, currentScene, progress, uuAppErrorMap }`.
 
 Chyby: `404 storyNotFound`, `409 storyNotPublished`, `409 initialSceneNotFound`, `409 playthroughInProgress` (hráč už příběh hraje, `details.playthroughId` = rozehrané hraní), `503 sceneLoadFailed`, `500 playthroughCreateFailed`.
-Varování: `progressLoadFailed` (hraní vzniklo, jen se nepodařilo spočítat postup).
+Varování: `progressLoadFailed` (hraní vzniklo, jen se nepodařilo spočítat postup, `progress: null`). Postup vyjadřuje podíl různých scén navštívených hráčem napříč jeho hraními stejného příběhu.
 
 ### `POST /api/playthroughs/chooseDecision`
 
@@ -266,13 +271,16 @@ Uloží volbu a vrátí další scénu. Když je další scéna koncová, hraní
 
 dtoIn: `playthroughId`, `decisionId` (povinné). dtoOut: `{ playthrough, currentScene, progress, uuAppErrorMap }`.
 
-Chyby: `404 playthroughNotFound`, `404 decisionNotFound`, `403 userNotAuthorized`, `409 playthroughNotInProgress`, `409 playthroughChanged` (hraní se mezitím změnilo v jiném okně – načíst znovu přes `get`), `409 historyLimitExceeded`, `503 sceneLoadFailed`, `500 decisionSaveFailed`.
+Chyby: `404 playthroughNotFound`, `404 decisionNotFound`, `404 storyNotFound`, `404 sceneNotFound`, `403 userNotAuthorized`, `409 storyNotPublished`, `409 playthroughNotInProgress`, `409 playthroughChanged` (hraní se mezitím změnilo v jiném okně – načíst znovu přes `get`), `409 historyLimitExceeded` (max. 10 000 voleb), `503 sceneLoadFailed`, `500 decisionSaveFailed`.
+Varování `progressLoadFailed` znamená, že volba byla uložena, ale postup nebylo možné spočítat (`progress: null`).
 
 ### `GET /api/playthroughs/get`
 
 Uložené hraní a jeho aktuální scéna (pokračování v hraní).
 
 dtoIn: `id` (povinné). dtoOut: `{ playthrough (s history), currentScene, progress, uuAppErrorMap }`.
+
+Historie obsahuje položky `{ sceneId, decisionId, at }`. Dokončené hraní vrátí koncovou scénu bez voleb, pokud možno z uloženého závěru. Při dočasném výpadku Story Service mohou starší dokončená hraní bez uloženého závěru zobrazit náhradní koncovou scénu s varováním `sceneLoadFailed`. U rozehraného hraní je limit načtení scény nejvýše 2 sekundy. Pokud se nepodaří spočítat postup, vrátí se `progress: null` a varování `progressLoadFailed`.
 
 Chyby: `404 playthroughNotFound`, `403 userNotAuthorized`, `409 playthroughAbandoned`, `404 storyUnavailable` (příběh nebo uložená scéna už neexistují), `503 sceneLoadFailed`, `500 playthroughLoadFailed`.
 
@@ -311,7 +319,7 @@ Chyby: `404 storyNotFound` (příběh není v katalogu).
 
 ### `GET /api/discovery/rating/getMine`
 
-Hodnocení přihlášeného hráče. dtoIn: `storyId`. dtoOut: `{ storyId, stars (1–5 nebo null), uuAppErrorMap }`.
+Hodnocení přihlášeného hráče pro daný příběh napříč všemi jeho hraními. dtoIn: `storyId`. dtoOut: `{ storyId, stars (1–5 nebo null), uuAppErrorMap }`. Hodnota `null` znamená, že hráč nemá uložený hlas.
 
 ### `POST /api/discovery/rating/create`
 
@@ -320,7 +328,8 @@ Hodnocení dohraného příběhu. Hráč hodnotí každý příběh jen jednou, 
 dtoIn: `playthroughId` (dokončené hraní), `stars` (celé číslo 1–5).
 dtoOut `201`: `{ rating: { id, storyId, stars, createdAt }, averageRating, ratingCount, uuAppErrorMap }`.
 
-Chyby: `404 playthroughNotFound`, `403 userNotAuthorized`, `409 playthroughNotFinished`, `409 storyNotPublished`, `403 ownStoryRatingForbidden`, `409 ratingAlreadyExists`, `500 ratingSaveFailed`.
+Chyby: `404 playthroughNotFound`, `403 userNotAuthorized`, `409 playthroughNotFinished`, `409 storyNotPublished`, `403 ownStoryRatingForbidden`, `409 ratingAlreadyExists`, `500 ratingSaveFailed`, `503 ratingSaveFailed` (selhání komunikace s jinou službou).
+Varování `storyIndexUpdateFailed` znamená, že hodnocení bylo uloženo, ale výpočet nebo aktualizace průměru selhaly. Pokud se průměr nepodařilo načíst, jsou `averageRating` a `ratingCount` v odpovědi `null`. Pokud se ztratila odpověď na zápis, klient může existenci hlasu ověřit přes `rating/getMine`.
 
 ---
 
@@ -351,6 +360,7 @@ Bez přihlášení.
 | --- | --- | --- |
 | GET | `/api/health` | Gateway běží: `{ status: "ok", time }`. |
 | GET | `/api/ready` | Gateway i služby (story, gameplay, discovery, audit) jsou připravené; jinak `503 DEPENDENCY_UNAVAILABLE`. |
+| GET | `/api/ready?database=true` | Navíc ověří připojení každé služby k databázi. |
 
 ---
 
@@ -362,7 +372,9 @@ Bez přihlášení.
 | 401 | `NOT_AUTHENTICATED`, `SESSION_CHANGED` |
 | 403 | `userNotAuthorized`, `ownStoryRatingForbidden` |
 | 404 | `NOT_FOUND`, `storyNotFound`, `sceneNotFound`, `decisionNotFound`, `targetSceneNotFound`, `playthroughNotFound`, `storyUnavailable` |
-| 409 | `storyNotEditable`, `storyAlreadyPublished`, `storyChanged`, `publishCheckFailed`, `initialSceneAlreadyExists`, `finalSceneHasDecisions`, `finalSceneDecisionForbidden`, `sceneIsInitial`, `decisionLimitExceeded`, `requestKeyConflict`, `storyNotPublished`, `initialSceneNotFound`, `playthroughInProgress`, `playthroughNotInProgress`, `playthroughChanged`, `playthroughAbandoned`, `historyLimitExceeded`, `playthroughNotFinished`, `ratingAlreadyExists` |
+| 409 | `storyNotEditable`, `storyAlreadyPublished`, `storyChanged`, `publishCheckFailed`, `initialSceneAlreadyExists`, `finalSceneHasDecisions`, `finalSceneDecisionForbidden`, `sceneIsInitial`, `sceneHasIncomingDecisions`, `decisionLimitExceeded`, `requestKeyConflict`, `storyNotPublished`, `initialSceneNotFound`, `playthroughInProgress`, `playthroughNotInProgress`, `playthroughChanged`, `playthroughAbandoned`, `historyLimitExceeded`, `playthroughNotFinished`, `ratingAlreadyExists` |
 | 413 / 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_ENCODING`, `UNSUPPORTED_CHARSET` |
 | 500 | `INTERNAL_ERROR`, `*Failed` (např. `storyCreateFailed`, `decisionSaveFailed`, `ratingSaveFailed`) |
-| 503 | `DATABASE_UNAVAILABLE`, `SERVICE_UNAVAILABLE`, `DEPENDENCY_UNAVAILABLE`, `AUTH_NOT_CONFIGURED`, `sceneLoadFailed`, `playthroughListFailed` |
+| 502 | `SERVICE_UNAVAILABLE`, `INVALID_SERVICE_RESPONSE` |
+| 503 | `DATABASE_UNAVAILABLE`, `DEPENDENCY_UNAVAILABLE`, `AUTH_NOT_CONFIGURED`, `sceneLoadFailed`, `playthroughListFailed`, `ratingSaveFailed` |
+| 504 | `SERVICE_TIMEOUT` |

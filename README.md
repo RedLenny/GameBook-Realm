@@ -9,6 +9,7 @@ Projekt je ve vývoji. Backend tvoří gateway a čtyři služby (story, gamepla
 - `server/` backend (Node.js, Express)
 - `client/` frontend (React, Vite)
 - [Příkazy gateway](server/src/app.js) a [inicializace databází](server/src/db/init.js)
+- [Dokumentace veřejného REST API](API.md)
 - [Testy serveru](server/test/), [testy klienta](client/test/) a [scénáře v prohlížeči](client/e2e/illustrative.mjs)
 
 ## Spuštění
@@ -25,6 +26,7 @@ Otevři http://localhost:5173. Při prvním spuštění se podle tří zámků z
 
 - Pokud je dostupný klíč k `server/.env`, spustí se přihlášení Google a připojení k MongoDB Atlas.
 - Bez klíče a vlastního nastavení se automaticky spustí místní MongoDB s ukázkovým příběhem. Na přihlašovací stránce si vyber účet Petra, Jana nebo správce. Změny zůstanou v `server/.mongo-data/demo/` i po restartu. Běží všechny čtyři služby. Testovací účty jsou dostupné jen při místním vývoji.
+- Demo používá databáze s prefixem `gamebook_demo` a vlastní session klíč pro každý běh. Po restartu se přihlas znovu. Ukázkový příběh se vloží při první inicializaci demo databáze.
 - Pro vlastní nastavení slouží `server/.env.local`. Sdílený soubor `server/.env` obsahuje zašifrovaná data. Klíč se načítá z `~/.config/gamebook-realm/server.key` nebo z cesty v `GAMEBOOK_KEY_FILE`. Klíč ani nešifrované hodnoty nepatří do Gitu. Proměnné prostředí mají přednost.
 
 Další příkazy:
@@ -34,7 +36,7 @@ npm run ci           # instalace podle všech tří package-lock.json
 npm run dev:server   # http://localhost:3001
 npm run dev:client   # http://localhost:5173
 npm run check        # ESLint, testy serveru a klienta, produkční build
-npm run test:e2e     # produkční build a scénář Jana a Petra v prohlížeči
+npm run test:e2e     # produkční build a end-to-end scénáře v prohlížeči
 npm run build        # client/dist
 ```
 
@@ -110,9 +112,28 @@ Přihlášení bez Google OAuth: `npm run dev:session -- jan` (autor seedu) nebo
 
 Kolekci pro ruční testování API najdeš v [`postman/`](postman/README.md). Pro další samostatný běh zvol nový `MONGODB_DB_PREFIX` a spusť seed jen pro tento prefix.
 
+### Ruční ověření hlavních scénářů
+
+V demo režimu lze celý následující průchod provést přes uživatelské rozhraní.
+
+1. Přihlas se jako **Jan**, v sekci Moje příběhy vytvoř nový koncept a otevři editor. Přidej úvodní scénu, koncovou scénu a nepoužitou běžnou scénu.
+2. Přidej volbu z úvodní do koncové scény. U koncové scény zkus smazání. Tlačítko bude neaktivní a přes Příchozí volby lze přejít ke zdrojové scéně. Smaž nepoužitou scénu po potvrzení. Seznam scén i graf se aktualizují.
+3. Odeber volbu do koncové scény a zkus Publikovat příběh. Backend vrátí problémy struktury a editor je zobrazí s odkazy na scény. Přidej chybějící volbu, znovu publikuj a ověř, že editor přejde do režimu pouze ke čtení.
+4. Odhlas Jana, přihlas se jako **Petr** a vyhledej publikovaný příběh v katalogu. Začni hrát, dokonči příběh a odešli hodnocení 1–5 hvězdiček. Obnovením stránky ověř, že další hlas už nelze odeslat, a na detailu příběhu ověř průměr.
+5. Jako **Správce** otevři Audit log a vyfiltruj vytvořený příběh. Uvidíš záznamy o mazání scény, publikaci, dokončení hraní a hodnocení.
+
 ### Kontrola kódu
 
 V kořeni projektu spusť `npm run lint`. Pro formátování vybraného souboru nebo adresáře použij `npm run format -- cesta`, pro kontrolu bez zápisu `npm run format:check -- cesta`. Nastavení ESLint a Prettier je společné pro obě části. Projekt používá ES moduly, odsazení dvěma mezerami, jednoduché uvozovky a středníky. Texty rozhraní jsou česky.
+
+`npm test` spouští serverové a klientské testy. Pro testy skutečné FE/BE komunikace lze spustit:
+
+```bash
+node --test client/test/playthroughIntegration.test.js
+npm run test:e2e
+```
+
+End-to-end scénáře v [client/e2e/illustrative.mjs](client/e2e/illustrative.mjs) používají produkční build klienta, skutečnou gateway, služby a izolovanou testovací MongoDB. Ověřují mimo jiné vytvoření a publikaci příběhu, hraní, ochranu a mazání scén, hodnocení a ztracené odpovědi při zápisu. Pro výběr prohlížeče lze nastavit `TEST_BROWSER` na `chrome`, `msedge`, `firefox` nebo `webkit`. Testy vyžadují odpovídající prohlížeč pro Playwright.
 
 ## Nasazení
 
@@ -142,7 +163,9 @@ Backend se volá jen přes `client/src/api/` a gateway (`/api/...`), ne přímo 
 - `loadApi(mock)` z `client/src/api/index.js` vrátí `httpApi` nebo `mockApi`. Oba mají stejné funkce pro [veřejné příkazy](server/src/app.js), včetně `storyUpdate`, `ratingGetMine` a `auditList`.
 - Funkce vrací dtoOut příkazu. Poslední nepovinný argument `{ signal }` jde rovnou předat z TanStack Query (`queryFn: ({ signal }) => api.storyGet(id, { signal })`).
 - Chyba je `ApiError` se `status`, `code`, `message` (česká hláška z backendu, jde rovnou zobrazit), `details` a `requestId`. Nedostupný backend má `status` 0 a `code` `NETWORK_ERROR`.
-- `onUnauthorized(listener)` se zavolá při každé odpovědi 401 (session chybí nebo vypršela), např. pro přesměrování na `/login`. `getMe()` při 401 vrací `null` a listener nevolá.
+- `onUnauthorized(listener)` reaguje na odpovědi 401. `getMe()` při `NOT_AUTHENTICATED` vrací `null` bez volání listeneru. Při `SESSION_CHANGED` předá chybu SessionHandleru, který zablokuje starou záložku.
+- Po ztrátě odpovědi na `scene/delete`, `story/publish` nebo `rating/create` frontend nejprve ověřuje stav přes `story/get` nebo `rating/getMine`. Pokud se změna prokazatelně uložila, obnoví mezipaměť příslušných seznamů a zobrazí uložený stav. Pokud nový stav nelze potvrdit, zobrazí chybu.
+- Pro opakované odeslání `story/create`, `scene/create` a `decision/create` se používá stejný `requestKey`, dokud uživatel nemění vstup formuláře.
 - Přihlášení přes Google je přesměrování celé stránky: `window.location.assign(api.loginUrl())`.
 - Mock začíná se seed příběhem „Ztracený důkaz“ a přihlášeným hráčem Petr (profily Users a Authorities), data se resetují po obnovení stránky.
 
@@ -166,6 +189,7 @@ Import z `../components/index.js`:
 - `QueryState`: načítání a chyba dotazu TanStack Query na jednom místě, `<QueryState query={query}>{(data) => …}</QueryState>`.
 - `ConfirmDialog`: potvrzení akce (mazání, publikace). `details` jsou další řádky pod otázkou, `destructive` ukáže varovný trojúhelník a červené tlačítko. `onConfirm` může vrátit promise, dialog počká a chybu ukáže v sobě. Pro jednoduché ano/ne stačí `const confirm = useConfirm(); if (await confirm({ title, confirmLabel, destructive: true })) …`.
 - `useMessages()`: krátké zprávy po akci, `messages.success('Scéna byla uložena.')`, `messages.error(error)`.
+- `ClampedText`: delší text příběhu na úzkých displejích zkrátí a umožní rozbalení. Na širších displejích zobrazí celý text.
 
 ### Obrazovky (`client/src/routes/`)
 
@@ -186,6 +210,7 @@ Fungují i odkazy z Application Modelu `/catalog`, `/my-stories`, `/story/:story
 - `PlaythroughError` + `START_ERRORS` / `CONTINUE_ERRORS` / `CHOOSE_ERRORS`: chybové hlášky z BUC (A1–A6) podle kódu z backendu.
 - Výsledek `playthrough/start` a `chooseDecision` se ukládá pod `playthroughKey(id)`. Obrazovka hraní (`/play/:id`) ho zobrazí hned a ověří na pozadí. Při uložení další volby se starší dotaz zruší.
 - Obrazovka hraní je `routes/Play.jsx`: pro Continue Playthrough má „Uložit a odejít“, hlášku „Pokračujete od naposledy uloženého postupu.“ a opakování neuloženého rozhodnutí (A6).
+- Dokončené hraní zobrazí závěr. `RatingForm` používá `ratingGetMine` pro kontrolu dřívějšího hlasu a `ratingCreate` pro uložení hodnocení. Vlastní příběh autor hodnotit nemůže. Po hodnocení se obnoví statistiky v detailu a katalogu.
 - `InProgressPlaythroughs` a `PlaythroughCard`: seznam „Moje rozehrané příběhy“ s postupem, „Naposledy hráno“ a „Pokračovat“. Používá ho `routes/MyPlaythroughs.jsx`.
 
 ### Přihlášení a session (`routes/Login.jsx`, `uve/SessionHandler.jsx`, `uve/session.js`)
