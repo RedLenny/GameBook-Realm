@@ -48,7 +48,11 @@ export async function logout(options) {
 export const storyCreate = ({ name, description, genre }, options) =>
   post('/stories/story/create', { name, description, genre, requestKey: options?.requestKey }, options);
 export const storyUpdate = ({ id, name, description, genre }, options) =>
-  post('/stories/story/update', { id, name, description, genre }, options);
+  post(
+    '/stories/story/update',
+    { id, name, description, genre, expectedUpdatedAt: options?.expectedUpdatedAt },
+    options,
+  );
 export async function storyGet(id, options) {
   const { nextSceneOffset, ...result } = await get('/stories/story/get', { id }, options);
   if (nextSceneOffset == null) return result;
@@ -100,12 +104,16 @@ export const storyPublish = (storyId, options) => post('/stories/story/publish',
 export const sceneCreate = ({ storyId, name, content, type }, options) =>
   post('/stories/scene/create', { storyId, name, content, type, requestKey: options?.requestKey }, options);
 export const sceneUpdate = ({ id, name, content, type }, options) =>
-  post('/stories/scene/update', { id, name, content, type }, options);
+  post('/stories/scene/update', { id, name, content, type, expectedUpdatedAt: options?.expectedUpdatedAt }, options);
 export const sceneDelete = ({ id }, options) => post('/stories/scene/delete', { id }, options);
 export const decisionCreate = ({ sceneId, text, targetSceneId }, options) =>
   post('/stories/decision/create', { sceneId, text, targetSceneId, requestKey: options?.requestKey }, options);
 export const decisionUpdate = ({ sceneId, decisionId, text, targetSceneId }, options) =>
-  post('/stories/decision/update', { sceneId, decisionId, text, targetSceneId }, options);
+  post(
+    '/stories/decision/update',
+    { sceneId, decisionId, text, targetSceneId, expectedUpdatedAt: options?.expectedUpdatedAt },
+    options,
+  );
 export const decisionDelete = ({ sceneId, decisionId }, options) =>
   post('/stories/decision/delete', { sceneId, decisionId }, options);
 

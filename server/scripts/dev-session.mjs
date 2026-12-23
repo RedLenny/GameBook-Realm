@@ -21,11 +21,11 @@ if (googleAuth.sessionSecret.length < 32) {
   process.exit(1);
 }
 
-const token = jwt.sign(
-  { sub: user.sub, email: user.email, name: user.name },
-  googleAuth.sessionSecret,
-  { algorithm: 'HS256', issuer: SESSION_ISSUER, expiresIn: '8h' },
-);
+const token = jwt.sign({ sub: user.sub, email: user.email, name: user.name }, googleAuth.sessionSecret, {
+  algorithm: 'HS256',
+  issuer: SESSION_ISSUER,
+  expiresIn: '8h',
+});
 const cookie = `${SESSION_COOKIE}=${token}`;
 
 const profiles = resolveProfiles(user, authorities);

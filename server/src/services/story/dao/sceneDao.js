@@ -1,6 +1,7 @@
 import { DuplicateKeyError, fromDoc, isDuplicateKey, newId, toDate, toObjectId } from '../../../shared/db.js';
 import { checkReplay } from '../creationKey.js';
 import { sceneLimits } from '../limits.js';
+import { versionedUpdate } from '../version.js';
 
 const EDITABLE = ['name', 'content', 'type'];
 
@@ -104,12 +105,12 @@ export function createSceneDao(db) {
 
     // Upraví název, obsah nebo typ. Změnu na „final“ povolí jen scéně bez rozhodnutí,
     // změnu na „initial“ hlídá unikátní index.
-    async update(id, patch, { now = new Date() } = {}) {
+    async update(id, patch, { now = new Date(), expectedUpdatedAt } = {}) {
       const _id = toObjectId(id);
       if (!_id) return null;
-      const $set = { updatedAt: now };
+      const { filter, updatedAt } = versionedUpdate({ _id }, now, expectedUpdatedAt);
+      const $set = { updatedAt };
       for (const key of EDITABLE) if (patch[key] !== undefined) $set[key] = patch[key];
-      const filter = { _id };
       if (patch.type === 'final') filter.decisions = { $size: 0 };
       try {
         return fromDoc(await scenes.findOneAndUpdate(filter, { $set }, { returnDocument: 'after' }));
@@ -146,26 +147,25 @@ export function createSceneDao(db) {
           'decisions.id': { $ne: id },
           [`decisions.${sceneLimits.maxDecisionsPerScene - 1}`]: { $exists: false },
         },
-        { $push: { decisions: decision }, $set: { updatedAt: now } },
+        { $push: { decisions: decision }, $max: { updatedAt: now } },
         { returnDocument: 'after' },
       );
       return scene ? { scene: fromDoc(scene), decision: fromDoc(decision) } : null;
     },
 
-    async updateDecision(sceneId, decisionId, { text, targetSceneId }, { now = new Date() } = {}) {
+    async updateDecision(sceneId, decisionId, { text, targetSceneId }, { now = new Date(), expectedUpdatedAt } = {}) {
       const _id = toObjectId(sceneId);
       const decision = toObjectId(decisionId);
       if (!_id || !decision) return null;
-      const $set = { updatedAt: now };
+      const { filter, updatedAt } = versionedUpdate({ _id, 'decisions.id': decision }, now, expectedUpdatedAt);
+      const $set = { updatedAt };
       if (text !== undefined) $set['decisions.$.text'] = text;
       if (targetSceneId !== undefined) {
         const target = toObjectId(targetSceneId);
         if (!target) return null;
         $set['decisions.$.targetSceneId'] = target;
       }
-      return fromDoc(
-        await scenes.findOneAndUpdate({ _id, 'decisions.id': decision }, { $set }, { returnDocument: 'after' }),
-      );
+      return fromDoc(await scenes.findOneAndUpdate(filter, { $set }, { returnDocument: 'after' }));
     },
 
     async removeDecision(sceneId, decisionId, { now = new Date() } = {}) {
@@ -175,7 +175,7 @@ export function createSceneDao(db) {
       return fromDoc(
         await scenes.findOneAndUpdate(
           { _id, 'decisions.id': decision },
-          { $pull: { decisions: { id: decision } }, $set: { updatedAt: now } },
+          { $pull: { decisions: { id: decision } }, $max: { updatedAt: now } },
           { returnDocument: 'after' },
         ),
       );

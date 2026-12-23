@@ -11,11 +11,23 @@ const STORY = '6720a1f0c2b5a1d3e4f50001';
 const OTHER_STORY = '6720a1f0c2b5a1d3e4f50002';
 
 const list = (query = {}, { as = MODERATOR } = {}) => stack.get('/api/audit/audit/list', query, { as });
-const record = (attributes) => stack.daos.audit.records.create({
-  actorId: JAN, actorName: 'Jan', actorProfiles: ['Users'], operation: 'story/create',
-  entityType: 'story', entityId: STORY, storyId: STORY, result: 'success', errorCode: null, detail: {},
-  ...attributes,
-}, 'test-request');
+const record = (attributes) =>
+  stack.daos.audit.records.create(
+    {
+      actorId: JAN,
+      actorName: 'Jan',
+      actorProfiles: ['Users'],
+      operation: 'story/create',
+      entityType: 'story',
+      entityId: STORY,
+      storyId: STORY,
+      result: 'success',
+      errorCode: null,
+      detail: {},
+      ...attributes,
+    },
+    'test-request',
+  );
 
 let seeded;
 async function seed() {
@@ -25,12 +37,22 @@ async function seed() {
     await record({ at: '2026-11-13T10:00:00Z' }),
     await record({ operation: 'scene/create', entityType: 'scene', entityId: 'scene-1', at: '2026-11-13T10:05:00Z' }),
     await record({
-      operation: 'story/publish', result: 'error', errorCode: 'publishCheckFailed', detail: { errorCount: 3 },
+      operation: 'story/publish',
+      result: 'error',
+      errorCode: 'publishCheckFailed',
+      detail: { errorCount: 3 },
       at: '2026-11-13T10:10:00Z',
     }),
     await record({
-      actorId: PETR, actorName: 'Petr', operation: 'rating/create', entityType: 'rating', entityId: null,
-      storyId: OTHER_STORY, result: 'denied', errorCode: 'ownStoryRatingForbidden', at: '2026-11-13T10:15:00Z',
+      actorId: PETR,
+      actorName: 'Petr',
+      operation: 'rating/create',
+      entityType: 'rating',
+      entityId: null,
+      storyId: OTHER_STORY,
+      result: 'denied',
+      errorCode: 'ownStoryRatingForbidden',
+      at: '2026-11-13T10:15:00Z',
     }),
   ].map(({ record: item }) => item);
   return seeded;
@@ -39,8 +61,10 @@ async function seed() {
 test('audit/list returns the newest records first with pageInfo for Authorities', async () => {
   const records = await seed();
   const body = await expectOk(await list());
-  assert.deepEqual(body.itemList.map((item) => item.operation),
-    ['rating/create', 'story/publish', 'scene/create', 'story/create']);
+  assert.deepEqual(
+    body.itemList.map((item) => item.operation),
+    ['rating/create', 'story/publish', 'scene/create', 'story/create'],
+  );
   assert.deepEqual(body.pageInfo, { pageIndex: 0, pageSize: 20, total: 4 });
   assert.deepEqual(body.uuAppErrorMap, {});
   // Záznam má tvar auditLogSchema včetně id, requestId a času v ISO 8601.
@@ -64,7 +88,10 @@ test('audit/list filters by actorId, storyId, entityType and result', async () =
 test('audit/list pages through the records (flat and nested pageInfo)', async () => {
   await seed();
   const second = await expectOk(await list({ pageIndex: '1', pageSize: '3' }));
-  assert.deepEqual(second.itemList.map((item) => item.operation), ['story/create']);
+  assert.deepEqual(
+    second.itemList.map((item) => item.operation),
+    ['story/create'],
+  );
   assert.deepEqual(second.pageInfo, { pageIndex: 1, pageSize: 3, total: 4 });
   const nested = await expectOk(await list({ 'pageInfo[pageIndex]': '0', 'pageInfo[pageSize]': '2' }));
   assert.deepEqual(nested.pageInfo, { pageIndex: 0, pageSize: 2, total: 4 });
@@ -106,9 +133,18 @@ test('audit/list itself is not audited and other audit paths stay hidden', async
 test('audit/list shows records written by real commands (Jan creates a story)', async () => {
   await stack.auditLog().deleteMany({});
   seeded = null;
-  const { story } = await expectOk(await stack.post('/api/stories/story/create', {
-    name: 'Ztracený důkaz', description: 'Detektivka v kavárně', genre: 'Detektivka',
-  }, { as: JAN }), 201);
+  const { story } = await expectOk(
+    await stack.post(
+      '/api/stories/story/create',
+      {
+        name: 'Ztracený důkaz',
+        description: 'Detektivka v kavárně',
+        genre: 'Detektivka',
+      },
+      { as: JAN },
+    ),
+    201,
+  );
   const body = await expectOk(await list({ storyId: story.id }));
   assert.equal(body.itemList.length, 1);
   assert.equal(body.itemList[0].operation, 'story/create');

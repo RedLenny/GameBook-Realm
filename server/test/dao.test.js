@@ -55,7 +55,9 @@ describe('Create Database', () => {
 });
 
 describe('Story DAO', () => {
-  before(async () => { daos = await freshDaos({ seed: true }); });
+  before(async () => {
+    daos = await freshDaos({ seed: true });
+  });
 
   test('create → koncept s časy, get vrací stejná data', async () => {
     const created = await daos.story.stories.create({ name: 'Nový příběh', genre: 'Fantasy', authorId: 'a1' });
@@ -93,7 +95,10 @@ describe('Story DAO', () => {
     assert.ok(mine.items.every((s) => s.authorId === 'a1'));
 
     const found = await daos.story.stories.listPublished({ name: 'ztracený' });
-    assert.deepEqual(found.items.map((s) => s.id), [seedStory.id]);
+    assert.deepEqual(
+      found.items.map((s) => s.id),
+      [seedStory.id],
+    );
     assert.equal((await daos.story.stories.listPublished({ name: 'ztracený', genre: 'Fantasy' })).total, 0);
     assert.equal((await daos.story.stories.listPublished({ name: '.*' })).total, 0, 'regex znaky se escapují');
     const drafts = await daos.story.stories.listPublished({ name: 'Původní' });
@@ -166,7 +171,12 @@ describe('Scene DAO', () => {
 
   test('getInStory odmítne scénu z jiného příběhu, deleteByStory smaže všechny scény', async () => {
     const { id: otherStory } = await daos.story.stories.create({ name: 'Jiný', authorId: 'b' });
-    const foreign = await daos.story.scenes.create({ storyId: otherStory, name: 'Cizí', content: 'X', type: 'regular' });
+    const foreign = await daos.story.scenes.create({
+      storyId: otherStory,
+      name: 'Cizí',
+      content: 'X',
+      type: 'regular',
+    });
     assert.equal(await daos.story.scenes.getInStory(storyId, foreign.id), null);
     assert.equal((await daos.story.scenes.getInStory(otherStory, foreign.id)).id, foreign.id);
     assert.equal(await daos.story.scenes.deleteByStory(otherStory), 1);
@@ -175,30 +185,44 @@ describe('Scene DAO', () => {
 });
 
 describe('Playthrough DAO', () => {
-  before(async () => { daos = await freshDaos({ seed: true }); });
+  before(async () => {
+    daos = await freshDaos({ seed: true });
+  });
 
   test('create, recordDecision a dokončení hraní', async () => {
     const [s1001, , s1003, , s1005] = seedScenes;
     const pt = await daos.gameplay.playthroughs.create({
-      storyId: seedStory.id, playerId: 'p1', initialSceneId: s1001.id,
+      storyId: seedStory.id,
+      playerId: 'p1',
+      initialSceneId: s1001.id,
     });
     assert.equal(pt.state, 'inProgress');
     assert.equal(pt.currentSceneId, s1001.id);
 
     const step1 = await daos.gameplay.playthroughs.recordDecision(pt.id, {
-      sceneId: s1001.id, decisionId: s1001.decisions[1].id, targetSceneId: s1003.id,
+      sceneId: s1001.id,
+      decisionId: s1001.decisions[1].id,
+      targetSceneId: s1003.id,
     });
     assert.equal(step1.currentSceneId, s1003.id);
     assert.equal(step1.history.length, 1);
     assert.ok(step1.history[0].at);
 
     // Dvojí kliknutí: hráč už není ve scéně 1001, nic se nezapíše.
-    assert.equal(await daos.gameplay.playthroughs.recordDecision(pt.id, {
-      sceneId: s1001.id, decisionId: s1001.decisions[1].id, targetSceneId: s1003.id,
-    }), null);
+    assert.equal(
+      await daos.gameplay.playthroughs.recordDecision(pt.id, {
+        sceneId: s1001.id,
+        decisionId: s1001.decisions[1].id,
+        targetSceneId: s1003.id,
+      }),
+      null,
+    );
 
     const done = await daos.gameplay.playthroughs.recordDecision(pt.id, {
-      sceneId: s1003.id, decisionId: s1003.decisions[0].id, targetSceneId: s1005.id, finished: true,
+      sceneId: s1003.id,
+      decisionId: s1003.decisions[0].id,
+      targetSceneId: s1005.id,
+      finished: true,
     });
     assert.equal(done.state, 'finished');
     assert.ok(done.finishedAt);
@@ -207,10 +231,15 @@ describe('Playthrough DAO', () => {
 
   test('listByPlayer vrací rozehraná hraní hráče', async () => {
     const pt = await daos.gameplay.playthroughs.create({
-      storyId: seedStory.id, playerId: 'p2', initialSceneId: seedScenes[0].id,
+      storyId: seedStory.id,
+      playerId: 'p2',
+      initialSceneId: seedScenes[0].id,
     });
     const list = await daos.gameplay.playthroughs.listByPlayer('p2');
-    assert.deepEqual(list.items.map((p) => p.id), [pt.id]);
+    assert.deepEqual(
+      list.items.map((p) => p.id),
+      [pt.id],
+    );
     assert.equal((await daos.gameplay.playthroughs.listByPlayer('p1')).total, 0, 'p1 má jen dokončené');
     assert.equal((await daos.gameplay.playthroughs.listByPlayer('p1', { state: 'finished' })).total, 1);
     assert.equal((await daos.gameplay.playthroughs.findInProgress(seedStory.id, 'p2')).id, pt.id);
@@ -218,7 +247,9 @@ describe('Playthrough DAO', () => {
 });
 
 describe('Rating DAO', () => {
-  before(async () => { daos = await freshDaos(); });
+  before(async () => {
+    daos = await freshDaos();
+  });
   const storyId = seedStory.id;
   const playthroughId = '6720a1f0c2b5a1d3e4f5aaaa';
 
@@ -233,8 +264,14 @@ describe('Rating DAO', () => {
   });
 
   test('hodnota musí být 1–5', async () => {
-    await assert.rejects(daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, stars: 6 }), RangeError);
-    await assert.rejects(daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, stars: 2.5 }), RangeError);
+    await assert.rejects(
+      daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, stars: 6 }),
+      RangeError,
+    );
+    await assert.rejects(
+      daos.discovery.ratings.create({ storyId, playerId: 'p9', playthroughId, stars: 2.5 }),
+      RangeError,
+    );
   });
 
   test('průměr a počet hodnocení', async () => {
@@ -249,11 +286,17 @@ describe('Rating DAO', () => {
 });
 
 describe('AuditLog DAO', () => {
-  before(async () => { daos = await freshDaos(); });
+  before(async () => {
+    daos = await freshDaos();
+  });
 
   const event = (data = {}) => ({
-    id: randomUUID(), source: 'story', type: 'scene.decisionAdded',
-    occurredAt: '2026-11-21T20:00:00.000Z', entityId: 'scene-1', data,
+    id: randomUUID(),
+    source: 'story',
+    type: 'scene.decisionAdded',
+    occurredAt: '2026-11-21T20:00:00.000Z',
+    entityId: 'scene-1',
+    data,
   });
 
   test('uloží událost a vrátí ji ve tvaru endpointu', async () => {
@@ -279,7 +322,10 @@ describe('AuditLog DAO', () => {
       await daos.audit.auditLog.create(input, { now: new Date(Date.UTC(2030, 0, 1, 0, 0, i)) });
     }
     const last = await daos.audit.auditLog.list({ limit: 2 });
-    assert.deepEqual(last.map((e) => e.event.id), ids.slice(1));
+    assert.deepEqual(
+      last.map((e) => e.event.id),
+      ids.slice(1),
+    );
   });
 });
 
@@ -290,11 +336,20 @@ describe('Migrace na Data Model (db:init)', () => {
     const sceneId = new ObjectId();
     const decisionId = new ObjectId();
     const { insertedId: runId } = await daos.gameplay.playthroughs.collection.insertOne({
-      storyId: new ObjectId(seedStory.id), playerId: 'petr', state: 'inProgress', currentSceneId: new ObjectId(),
-      decisionHistory: [{ sceneId, decisionId, decidedAt: at }], startedAt: at, updatedAt: at,
+      storyId: new ObjectId(seedStory.id),
+      playerId: 'petr',
+      state: 'inProgress',
+      currentSceneId: new ObjectId(),
+      decisionHistory: [{ sceneId, decisionId, decidedAt: at }],
+      startedAt: at,
+      updatedAt: at,
     });
     const { insertedId: ratingId } = await daos.discovery.ratings.collection.insertOne({
-      storyId: new ObjectId(seedStory.id), playerId: 'petr', playthroughId: new ObjectId(), value: 4, createdAt: at,
+      storyId: new ObjectId(seedStory.id),
+      playerId: 'petr',
+      playthroughId: new ObjectId(),
+      value: 4,
+      createdAt: at,
     });
 
     assert.equal(await daos.gameplay.playthroughs.migrate(), 1);

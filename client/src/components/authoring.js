@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { isUncertainWrite } from '../api/apiClient.js';
 import { storyKey, storyListKey } from '../playthrough/queries.js';
 
 // Reconcile an uncertain write without replacing the editor with a query error
@@ -24,6 +25,48 @@ export function invalidFields(error, names) {
     ...Object.keys({ ...missingKeyMap, ...invalidTypeKeyMap, ...invalidValueKeyMap }),
   ]);
   return Object.fromEntries(names.filter((name) => invalid.has(name)).map((name) => [name, 'Hodnota není platná.']));
+}
+
+// A decision shares its scene's version. Only carry fields the author changed
+// over to a newer version, even though the commands require complete input.
+export async function updateDraft(api, { story, scene, decision }, input) {
+  const storyId = scene ? scene.storyId : story.id;
+  const original = decision ?? scene ?? story;
+  const fields = Object.keys(input).filter((key) => original[key] !== input[key]);
+  const changes = Object.fromEntries(fields.map((key) => [key, input[key]]));
+
+  function write(current, updatedAt) {
+    const options = { expectedUpdatedAt: updatedAt };
+    if (decision) {
+      const { id, text, targetSceneId } = current;
+      return api.decisionUpdate({ sceneId: scene.id, decisionId: id, text, targetSceneId, ...changes }, options);
+    }
+    if (scene) {
+      const { id, name, content, type } = current;
+      return api.sceneUpdate({ id, name, content, type, ...changes }, options);
+    }
+    const { id, name, description, genre } = current;
+    return api.storyUpdate({ id, name, description, genre, ...changes }, options);
+  }
+
+  async function save(current, updatedAt, canRetry) {
+    try {
+      return await write(current, updatedAt);
+    } catch (error) {
+      const stale = error.code === (decision ? 'decisionChanged' : scene ? 'sceneChanged' : 'storyChanged');
+      if (!stale && !isUncertainWrite(error)) throw error;
+      const fresh = await api.storyGet(storyId).catch(() => null);
+      const base = scene ? fresh?.sceneList?.find((item) => item.id === scene.id) : fresh?.story;
+      const latest = decision ? base?.decisions.find((item) => item.id === decision.id) : base;
+      if (!latest) throw error;
+      if (fields.every((key) => latest[key] === input[key])) return scene ? { scene: base } : { story: base };
+      // A lost reply calls for a read only. Retry once after a definite rejection.
+      const conflict = fields.some((key) => latest[key] !== original[key] && latest[key] !== input[key]);
+      if (!stale || !canRetry || conflict || fresh.story.state !== 'draft') throw error;
+      return save(latest, base.updatedAt, false);
+    }
+  }
+  return save(original, (scene ?? story).updatedAt, true);
 }
 
 // Scene and decision commands return the saved scene. Use it straight away in the list,

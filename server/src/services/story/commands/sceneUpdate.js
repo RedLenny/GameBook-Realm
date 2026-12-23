@@ -4,17 +4,18 @@ import { DuplicateKeyError } from '../../../shared/db.js';
 import { AppError, asyncHandler } from '../../../shared/errors.js';
 import { gatewayPlayer } from '../../../shared/internalAuth.js';
 import { sceneLimits, sceneTypes } from '../limits.js';
+import { expectedUpdatedAtInput } from '../version.js';
 
 const OPERATION = 'scene/update';
 const notBlank = (value) => value.trim().length > 0;
 
-// dtoIn podle Application Modelu (Command updateScene): všechna pole jsou povinná.
 // Název se ořízne, text scény se ukládá tak, jak ho autor napsal, jen nesmí být prázdný.
 export const sceneUpdateSchema = z.object({
   id: objectIdInput,
   name: z.string().trim().min(1).max(sceneLimits.maxNameLength),
   content: z.string().min(1).max(sceneLimits.maxContentLength).refine(notBlank, 'Nesmí obsahovat pouze mezery'),
   type: z.enum(sceneTypes),
+  expectedUpdatedAt: expectedUpdatedAtInput,
 });
 
 // POST /api/stories/scene/update (přes gateway), profily Users a Authorities.
@@ -26,7 +27,7 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
     gatewayPlayer(token),
     commandInput(sceneUpdateSchema, 'body'),
     asyncHandler(async (req, res) => {
-      const { id, ...patch } = req.dtoIn;
+      const { id, expectedUpdatedAt, ...patch } = req.dtoIn;
       const { requestId, playerId } = req;
       const record = {
         actorId: playerId,
@@ -39,6 +40,8 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
         detail: {},
       };
       const missingScene = () => new AppError(404, 'sceneNotFound', 'Vybraná scéna nebyla nalezena.', { id });
+      const changedScene = () =>
+        new AppError(409, 'sceneChanged', 'Scéna se mezitím změnila. Vaše úpravy nebyly uloženy.', { id });
       const initialExists = (storyId, existing) =>
         new AppError(
           409,
@@ -79,6 +82,7 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
               state: story.state,
             });
           }
+          if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== current.updatedAt) throw changedScene();
 
           if (patch.type === 'initial' && current.type !== 'initial') {
             const existing = await scenes.getInitial(storyId);
@@ -89,7 +93,7 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
           }
 
           try {
-            const result = await scenes.update(id, patch);
+            const result = await scenes.update(id, patch, { expectedUpdatedAt: current.updatedAt });
             if (result) {
               await touchDraft(req, storyId);
               return result;
@@ -101,10 +105,11 @@ export function mountSceneUpdate(router, { stories, scenes, audit, token, writeS
             }
             throw error;
           }
-          // Update nic nevrátil: scéna zmizela, nebo jí mezitím přibylo rozhodnutí (atomická podmínka pro „final“).
+          // Mezi kontrolou a zápisem mohla scéna zmizet nebo se změnit.
           const latest = await scenes.getInStory(storyId, id);
           if (!latest) throw missingScene();
-          throw finalHasDecisions(latest.decisions.length);
+          if (patch.type === 'final' && latest.decisions.length) throw finalHasDecisions(latest.decisions.length);
+          throw changedScene();
         });
       } catch (error) {
         let failure = error;

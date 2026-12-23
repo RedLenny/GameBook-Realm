@@ -248,6 +248,32 @@ test('decision/create cannot change the published sample story', async () => {
     { storyId: seedStory.id, state: 'published' },
   );
 });
+test('decision/update checks the source version before retargeting a renamed decision', async () => {
+  const story = await draft();
+  const source = await addScene(story.id, 'A');
+  const target = await addScene(story.id, 'B');
+  const other = await addScene(story.id, 'C');
+  const input = { sceneId: source.id, targetSceneId: target.id, text: 'Dál' };
+  const { scene } = await expectOk(await addDecision(input), 201);
+  const decisionId = scene.decisions[0].id;
+  const update = (patch, as = JAN) =>
+    stack.post(
+      '/api/stories/decision/update',
+      { ...input, decisionId, expectedUpdatedAt: scene.updatedAt, ...patch },
+      { as },
+    );
+  await expectError(await update({ expectedUpdatedAt: 'včera' }), 400, 'invalidDtoIn');
+  const { scene: saved } = await expectOk(await update({ text: 'Nová volba' }));
+  assert.ok(saved.updatedAt > scene.updatedAt);
+  await expectError(await update({}, PETR), 403, 'userNotAuthorized');
+  await expectError(await update({ targetSceneId: other.id }), 409, 'decisionChanged');
+  assert.deepEqual(await daos.story.scenes.get(source.id), saved);
+  const denied = await auditLog().findOne({ entityId: decisionId, errorCode: 'decisionChanged' });
+  assert.equal(denied.result, 'denied');
+  await daos.story.stories.publish(story.id);
+  await expectError(await update({}), 409, 'storyNotEditable');
+});
+
 test('decision/update and decision/delete require the draft owner and an existing decision in the source', async () => {
   const story = await draft();
   const source = await addScene(story.id, 'A');

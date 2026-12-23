@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { storyLimits } from '../limits.js';
+import { expectedUpdatedAtInput } from '../version.js';
 import { commandInput, objectIdInput } from '../../../shared/commandInput.js';
 import { AppError, asyncHandler } from '../../../shared/errors.js';
 import { gatewayPlayer } from '../../../shared/internalAuth.js';
@@ -10,6 +11,7 @@ const storyUpdateSchema = storyCreateSchema.omit({ requestKey: true }).extend({
   id: objectIdInput,
   name: z.string().refine((value) => value.trim().length > 0),
   description: z.string().optional(),
+  expectedUpdatedAt: expectedUpdatedAtInput,
 });
 
 // Starší koncept může mít delší název nebo popis. Při změně jiných polí ho nezkracujeme.
@@ -40,7 +42,7 @@ export function mountStoryUpdate(router, { stories, audit, token, writeStory }) 
     commandInput(storyUpdateSchema, 'body'),
     asyncHandler((req, res) =>
       writeStory(req.dtoIn.id, async () => {
-        const { id, ...patch } = req.dtoIn;
+        const { id, expectedUpdatedAt, ...patch } = req.dtoIn;
         const { requestId } = req;
         if (patch.genre === '') patch.genre = null;
         const record = {
@@ -55,6 +57,8 @@ export function mountStoryUpdate(router, { stories, audit, token, writeStory }) 
         };
         const locked = () =>
           new AppError(409, 'storyNotEditable', 'Publikovaný příběh nelze upravovat.', { storyId: id });
+        const changed = () =>
+          new AppError(409, 'storyChanged', 'Příběh se mezitím změnil. Vaše úpravy nebyly uloženy.', { storyId: id });
         let story;
         try {
           const current = await stories.get(id);
@@ -63,9 +67,15 @@ export function mountStoryUpdate(router, { stories, audit, token, writeStory }) 
             throw new AppError(403, 'userNotAuthorized', 'Tento příběh nemůžete upravovat.', { storyId: id });
           }
           if (current.state !== 'draft') throw locked();
+          if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== current.updatedAt) throw changed();
           normalizeHeader(current, patch);
-          story = await stories.update(id, patch);
-          if (!story) throw locked();
+          story = await stories.update(id, patch, { expectedUpdatedAt: current.updatedAt });
+          if (!story) {
+            const latest = await stories.get(id);
+            if (!latest) throw new AppError(404, 'storyNotFound', 'Příběh nebyl nalezen.', { storyId: id });
+            if (latest.state !== 'draft') throw locked();
+            throw changed();
+          }
         } catch (error) {
           let failure = error;
           if (!(error instanceof AppError)) {

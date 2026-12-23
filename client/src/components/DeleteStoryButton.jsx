@@ -1,6 +1,7 @@
 import { Button } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { isUncertainWrite } from '../api/apiClient.js';
 import {
   playthroughListKey,
   ratingStatsKey,
@@ -31,7 +32,20 @@ export default function DeleteStoryButton({ story, inList = false }) {
     }
   };
   const remove = useMutation({
-    mutationFn: () => (ownDraft ? api.storyDeleteDraft(id) : api.storyDelete(id)),
+    mutationFn: async () => {
+      try {
+        return await (ownDraft ? api.storyDeleteDraft(id) : api.storyDelete(id));
+      } catch (error) {
+        if (!isUncertainWrite(error)) throw error;
+        // A missing story may still be awaiting cleanup. Never repeat a delete to find out.
+        try {
+          await api.storyGet(id);
+        } catch (readError) {
+          if (readError.status === 404 && readError.code === 'storyNotFound') return { unavailable: true };
+        }
+        throw error;
+      }
+    },
     onSuccess: (result) => {
       if (!inList) navigate(own ? paths.myStories : paths.storyLibrary, { replace: true });
       queryClient.removeQueries({ queryKey: storyKey(id) });
@@ -39,11 +53,13 @@ export default function DeleteStoryButton({ story, inList = false }) {
       queryClient.removeQueries({ queryKey: storyVoteKey(user?.id, id) });
       queryClient.removeQueries({ predicate: (query) => query.state.data?.playthrough?.storyId === id });
       refresh();
-      if (result.pending) messages.info('Příběh je skrytý. Mazání souvisejících dat bude dokončeno automaticky.');
+      if (result.unavailable) messages.info(ownDraft ? 'Koncept už není k dispozici.' : 'Příběh už není k dispozici.');
+      else if (result.pending) messages.info('Příběh je skrytý. Mazání souvisejících dat bude dokončeno automaticky.');
       else messages.success(ownDraft ? 'Koncept byl smazán.' : 'Příběh byl smazán.');
     },
     onError: (error) => {
       messages.error(error);
+      if (isUncertainWrite(error)) return;
       queryClient.invalidateQueries({ queryKey: storyKey(id) });
       refresh();
     },

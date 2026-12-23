@@ -4,9 +4,26 @@ import { JSDOM } from 'jsdom';
 import { createTestServer } from '../vite.testing.mjs';
 
 // Routes Story Library, Story Editor and Play in a DOM (jsdom), against the mock API.
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-for (const key of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'getComputedStyle', 'requestAnimationFrame',
-  'cancelAnimationFrame', 'MutationObserver', 'KeyboardEvent', 'MouseEvent', 'Event', 'DocumentFragment', 'sessionStorage']) {
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost/',
+  pretendToBeVisual: true,
+});
+for (const key of [
+  'window',
+  'document',
+  'HTMLElement',
+  'Node',
+  'Element',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'MutationObserver',
+  'KeyboardEvent',
+  'MouseEvent',
+  'Event',
+  'DocumentFragment',
+  'sessionStorage',
+]) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
@@ -26,7 +43,10 @@ const paths = () => pathsModule.paths;
 const mounted = [];
 
 const petr = {
-  id: '100000000000000000002', name: 'Petr', email: 'petr@example.com', profileList: ['Users'],
+  id: '100000000000000000002',
+  name: 'Petr',
+  email: 'petr@example.com',
+  profileList: ['Users'],
   sessionExpiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
 };
 
@@ -89,8 +109,13 @@ async function mountApp(path, { user, api = mockApi, mock = false } = {}) {
   const root = createRoot(document.getElementById('root'));
   mounted.push({ root, memory, queryClient });
   await act(async () => {
-    root.render(h(ui.AppProviders, { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
-      h(router.RouterProvider, { router: memory })));
+    root.render(
+      h(
+        ui.AppProviders,
+        { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
+        h(router.RouterProvider, { router: memory }),
+      ),
+    );
     await wait(10);
   });
   return { memory, queryClient };
@@ -100,7 +125,8 @@ const where = ({ memory }) => memory.state.location.pathname + memory.state.loca
 const STORY = '6720a1f0c2b5a1d3e4f50001';
 const buttons = (label) => [...document.querySelectorAll('button')].filter((item) => item.textContent.trim() === label);
 const sceneCards = () => document.querySelectorAll('section[aria-label^="Scéna"]');
-const apiError = (status, code, details) => new apiClient.ApiError({ status, code, message: `backend: ${code}`, details, requestId: 'r-1' });
+const apiError = (status, code, details) =>
+  new apiClient.ApiError({ status, code, message: `backend: ${code}`, details, requestId: 'r-1' });
 const JAN = { ...petr, id: '100000000000000000001', name: 'Jan' };
 const cards = () => [...document.querySelectorAll('ul > li a[href^="/stories/"]')];
 async function type(label, value) {
@@ -129,7 +155,13 @@ test('story library lists published stories as links to their detail', async () 
 
 test('story library searches by name after typing and keeps the query in the URL', async () => {
   const queries = [];
-  const searchApi = { ...mockApi, storySearch: async (dtoIn) => { queries.push(dtoIn); return mockApi.storySearch(dtoIn); } };
+  const searchApi = {
+    ...mockApi,
+    storySearch: async (dtoIn) => {
+      queries.push(dtoIn);
+      return mockApi.storySearch(dtoIn);
+    },
+  };
   const app = await mountApp(paths().storyLibrary, { user: petr, api: searchApi });
   await settle(() => cards().length === 1);
   await type('Hledat příběh', 'drak');
@@ -145,11 +177,16 @@ test('story library searches by name after typing and keeps the query in the URL
 });
 
 test('story library reads the query and page from the URL and pages the results', async () => {
-  const many = Array.from({ length: 45 }, (_, index) => ({ id: `6720a1f0c2b5a1d3e4f6${String(index).padStart(4, '0')}`, name: `Příběh ${index}` }));
+  const many = Array.from({ length: 45 }, (_, index) => ({
+    id: `6720a1f0c2b5a1d3e4f6${String(index).padStart(4, '0')}`,
+    name: `Příběh ${index}`,
+  }));
   const pageApi = {
     ...mockApi,
     storySearch: async ({ query, pageIndex, pageSize }) => ({
-      itemList: many.filter((story) => story.name.includes(query)).slice(pageIndex * pageSize, (pageIndex + 1) * pageSize),
+      itemList: many
+        .filter((story) => story.name.includes(query))
+        .slice(pageIndex * pageSize, (pageIndex + 1) * pageSize),
       pageInfo: { pageIndex, pageSize, total: many.length },
     }),
   };
@@ -160,7 +197,10 @@ test('story library reads the query and page from the URL and pages the results'
   assert.match(text(), /Nalezeno příběhů: 45/);
   const page3 = document.querySelector('button[aria-label="Go to page 3"]');
   assert.ok(page3, 'pagination');
-  await act(async () => { page3.click(); await wait(10); });
+  await act(async () => {
+    page3.click();
+    await wait(10);
+  });
   await settle(() => cards().length === 5);
   assert.equal(where(app), `/stories?q=${encodeURIComponent('Příběh')}&page=3`);
 });
@@ -184,7 +224,7 @@ test('story library shows a search failure with a retry', async () => {
 
 // --- Story Editor ---
 
-test('story editor shows the scenes of the author\'s story, the selected scene and its decisions', async () => {
+test("story editor shows the scenes of the author's story, the selected scene and its decisions", async () => {
   const app = await mountApp(paths().storyEditor(STORY), { user: JAN });
   await settle(() => document.querySelector('h1')?.textContent === 'Ztracený důkaz');
   assert.match(text(), /Stav: Publikovaný/);
@@ -219,7 +259,8 @@ test('story editor of an empty draft and of a missing story', async () => {
   const draftApi = {
     ...mockApi,
     storyGet: async () => ({
-      story: { id: STORY, name: 'Nový příběh', state: 'draft', authorId: JAN.id, genre: null, description: '' }, sceneList: [],
+      story: { id: STORY, name: 'Nový příběh', state: 'draft', authorId: JAN.id, genre: null, description: '' },
+      sceneList: [],
     }),
   };
   await mountApp(paths().storyEditor(STORY), { user: JAN, api: draftApi });
@@ -238,21 +279,33 @@ test('play shows the started playthrough from the cache, then plays it to the en
   const started = await mockApi.playthroughStart({ storyId: STORY, restart: true });
   const id = started.playthrough.id;
   let gets = 0;
-  const playApi = { ...mockApi, playthroughGet: async (...args) => { gets += 1; return mockApi.playthroughGet(...args); } };
+  const playApi = {
+    ...mockApi,
+    playthroughGet: async (...args) => {
+      gets += 1;
+      return mockApi.playthroughGet(...args);
+    },
+  };
   const app = await mountApp(paths().play(id), { user: petr, api: playApi });
   await settle(() => sceneCards().length === 1);
   assert.equal(document.querySelector('h1').textContent, 'Ztracený důkaz');
   assert.match(text(), /Příchod do kavárny/);
   assert.match(text(), /Navštíveno scén: \d z 6/);
 
-  for (const [decision, scene] of [['Objednat si kávu', 'Rozhovor v kavárně'], ['Vyptávat se číšníka', 'Číšníkova výpověď']]) {
+  for (const [decision, scene] of [
+    ['Objednat si kávu', 'Rozhovor v kavárně'],
+    ['Vyptávat se číšníka', 'Číšníkova výpověď'],
+  ]) {
     await click(decision);
     await settle(() => sceneCards()[0]?.getAttribute('aria-label') === `Scéna ${scene}`);
   }
   // Follow the first decision until the story ends.
   for (let step = 0; step < 5 && !/Konec příběhu/.test(text()); step++) {
     const choice = sceneCards()[0].querySelector('li button');
-    await act(async () => { choice.click(); await wait(10); });
+    await act(async () => {
+      choice.click();
+      await wait(10);
+    });
     await settle(() => /Konec příběhu/.test(text()) || !choice.isConnected);
   }
   assert.match(text(), /Konec příběhu/);
@@ -264,7 +317,12 @@ test('play shows the started playthrough from the cache, then plays it to the en
 });
 
 test('play shows Continue Playthrough errors with the right actions', async () => {
-  const notFound = { ...mockApi, playthroughGet: async () => { throw apiError(404, 'playthroughNotFound'); } };
+  const notFound = {
+    ...mockApi,
+    playthroughGet: async () => {
+      throw apiError(404, 'playthroughNotFound');
+    },
+  };
   await mountApp(paths().play('6720a1f0c2b5a1d3e4f5aaaa'), { user: petr, api: notFound });
   await settle(() => /Hraní nebylo nalezeno/.test(text()));
   assert.equal(document.querySelector('h1').textContent, 'Hraní příběhu');
@@ -289,7 +347,12 @@ test('play shows Continue Playthrough errors with the right actions', async () =
 
 test('play keeps the scene when saving a decision fails', async () => {
   const started = await mockApi.playthroughStart({ storyId: STORY, restart: true });
-  const failing = { ...mockApi, playthroughChooseDecision: async () => { throw apiError(500, 'decisionSaveFailed'); } };
+  const failing = {
+    ...mockApi,
+    playthroughChooseDecision: async () => {
+      throw apiError(500, 'decisionSaveFailed');
+    },
+  };
   await mountApp(paths().play(started.playthrough.id), { user: petr, api: failing });
   await settle(() => sceneCards().length === 1);
   await click('Objednat si kávu');
@@ -301,7 +364,12 @@ test('play keeps the scene when saving a decision fails', async () => {
 
 test('story editor lets the author edit a scene of a draft and shows the saved scene', async () => {
   const { story } = await mockApi.storyCreate({ name: 'Koncept k úpravě', description: 'Popis', genre: 'Detektivka' });
-  const { scene } = await mockApi.sceneCreate({ storyId: story.id, name: 'Původní název', content: 'Původní text', type: 'initial' });
+  const { scene } = await mockApi.sceneCreate({
+    storyId: story.id,
+    name: 'Původní název',
+    content: 'Původní text',
+    type: 'initial',
+  });
   await mountApp(`${paths().storyEditor(story.id)}?scene=${scene.id}`, { user: petr });
   await settle(() => buttons('Upravit scénu').length === 1);
 
@@ -309,8 +377,9 @@ test('story editor lets the author edit a scene of a draft and shows the saved s
   assert.equal(buttons('Upravit scénu').length, 0);
   await type('Název scény', 'Nový název');
   await click('Uložit scénu');
-  await settle(() => buttons('Upravit scénu').length === 1
-    && sceneCards()[0]?.getAttribute('aria-label') === 'Scéna Nový název');
+  await settle(
+    () => buttons('Upravit scénu').length === 1 && sceneCards()[0]?.getAttribute('aria-label') === 'Scéna Nový název',
+  );
 
   assert.match(text(), /Scéna byla uložena\./);
   assert.match(text(), /Nový název/);

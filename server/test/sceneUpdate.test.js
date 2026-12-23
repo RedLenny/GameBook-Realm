@@ -30,9 +30,13 @@ async function service(name, factory) {
   clients[name] = createServiceClient({ name, url, token });
   return url;
 }
-const cookie = (sub) => 'gr_session=' + jwt.sign({ sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
+const cookie = (sub) =>
+  'gr_session=' +
+  jwt.sign({ sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
 function update(body, { as = 'jan' } = {}) {
   return fetch(gateway + '/api/stories/scene/update', {
     method: 'POST',
@@ -40,14 +44,23 @@ function update(body, { as = 'jan' } = {}) {
     body: JSON.stringify(body),
   });
 }
-// dtoIn má všechna pole povinná, test mění jen to, co potřebuje.
+// Test posílá všechna povinná pole a mění jen to, co potřebuje.
 const full = (scene, changes = {}) => ({
-  id: scene.id, name: scene.name, content: scene.content, type: scene.type, ...changes,
+  id: scene.id,
+  name: scene.name,
+  content: scene.content,
+  type: scene.type,
+  ...changes,
 });
 const draft = (authorId = 'jan') => stories.create({ name: 'Ztracený důkaz', genre: 'Detektivka', authorId });
-const addScene = (storyId, overrides = {}) => scenes.create({
-  storyId, name: 'Rozhovor v kavárně', content: 'Číšník je nervózní a vyhýbá se odpovědím.', type: 'regular', ...overrides,
-});
+const addScene = (storyId, overrides = {}) =>
+  scenes.create({
+    storyId,
+    name: 'Rozhovor v kavárně',
+    content: 'Číšník je nervózní a vyhýbá se odpovědím.',
+    type: 'regular',
+    ...overrides,
+  });
 const auditLog = () => client.db('sceneUpdate_audit').collection('auditLog');
 async function expectError(res, status, code, details) {
   assert.equal(res.status, status);
@@ -65,21 +78,30 @@ before(async () => {
   await scenes.ensureIndexes();
   await service('audit', createAuditApp);
   await service('story', createStoryApp);
-  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }));
+  gateway = await serve(
+    createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }),
+  );
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });
 
-test('scene/update changes name, content and type of the author\'s draft scene and audits it', async () => {
+test("scene/update changes name, content and type of the author's draft scene and audits it", async () => {
   const story = await draft();
   const original = await addScene(story.id);
-  const res = await update(full(original, { name: '  Rozhovor v hospodě ', content: 'Nový text scény.', type: 'initial' }));
+  const res = await update(
+    full(original, { name: '  Rozhovor v hospodě ', content: 'Nový text scény.', type: 'initial' }),
+  );
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.deepEqual(body.uuAppErrorMap, {});
@@ -95,7 +117,11 @@ test('scene/update changes name, content and type of the author\'s draft scene a
   assert.equal(record.entityType, 'scene');
   assert.equal(record.storyId.toHexString(), story.id);
   assert.equal(record.actorId, 'jan');
-  assert.deepEqual(record.detail, { changedFields: ['name', 'content', 'type'], previousType: 'regular', newType: 'initial' });
+  assert.deepEqual(record.detail, {
+    changedFields: ['name', 'content', 'type'],
+    previousType: 'regular',
+    newType: 'initial',
+  });
 });
 
 test('scene/update keeps decisions and lists only the really changed fields in the audit', async () => {
@@ -129,6 +155,7 @@ test('scene/update validates dtoIn', async () => {
     full(scene, { content: '   ' }),
     full(scene, { content: 'x'.repeat(10001) }),
     full(scene, { type: 'epilogue' }),
+    full(scene, { expectedUpdatedAt: 'včera' }),
     { id: scene.id, name: scene.name, content: scene.content },
   ];
   for (const body of invalid) {
@@ -154,14 +181,19 @@ test('scene/update requires a session', async () => {
 test('scene/update rejects other users, published stories and unknown scenes with an audit record', async () => {
   const story = await draft();
   const scene = await addScene(story.id);
-  await expectError(await update(full(scene, { name: 'Cizí zásah' }), { as: 'petr' }), 403, 'userNotAuthorized', { id: scene.id });
+  await expectError(await update(full(scene, { name: 'Cizí zásah' }), { as: 'petr' }), 403, 'userNotAuthorized', {
+    id: scene.id,
+  });
   const denied = await auditLog().findOne({ entityId: scene.id, actorId: 'petr' });
   assert.equal(denied.result, 'denied');
   assert.equal(denied.errorCode, 'userNotAuthorized');
   assert.equal((await scenes.get(scene.id)).name, 'Rozhovor v kavárně');
 
   await stories.publish(story.id);
-  await expectError(await update(full(scene, { name: 'Pozdě' })), 409, 'storyNotEditable', { storyId: story.id, state: 'published' });
+  await expectError(await update(full(scene, { name: 'Pozdě' })), 409, 'storyNotEditable', {
+    storyId: story.id,
+    state: 'published',
+  });
   assert.equal((await scenes.get(scene.id)).name, 'Rozhovor v kavárně');
 
   const missing = new ObjectId().toHexString();
@@ -199,7 +231,10 @@ test('scene/update does not turn a scene with decisions into a final scene', asy
   const target = await addScene(story.id, { name: 'Odchod', type: 'final' });
   await scenes.addDecision(source.id, { text: 'Odejít', targetSceneId: target.id });
 
-  await expectError(await update(full(source, { type: 'final' })), 409, 'finalSceneHasDecisions', { id: source.id, decisionCount: 1 });
+  await expectError(await update(full(source, { type: 'final' })), 409, 'finalSceneHasDecisions', {
+    id: source.id,
+    decisionCount: 1,
+  });
   assert.equal((await scenes.get(source.id)).type, 'regular');
   const record = await auditLog().findOne({ entityId: source.id, errorCode: 'finalSceneHasDecisions' });
   assert.equal(record.result, 'denied');
@@ -207,6 +242,36 @@ test('scene/update does not turn a scene with decisions into a final scene', asy
   // Koncová scéna bez rozhodnutí jde změnit na běžnou i zpět.
   assert.equal((await update(full(target, { type: 'regular' }))).status, 200);
   assert.equal((await update(full(target, { type: 'final' }))).status, 200);
+});
+
+test('scene/update accepts only one of two edits based on the same scene version', async () => {
+  const story = await draft();
+  const scene = await addScene(story.id);
+  const edit = (content) => full(scene, { content, expectedUpdatedAt: scene.updatedAt });
+  const replies = await Promise.all([update(edit('První text.')), update(edit('Druhý text.'))]);
+  const [accepted, denied] = replies.sort((a, b) => a.status - b.status);
+  assert.equal(accepted.status, 200);
+  await expectError(denied, 409, 'sceneChanged', { id: scene.id });
+  const { scene: saved } = await accepted.json();
+  assert.ok(saved.updatedAt > scene.updatedAt);
+  assert.deepEqual(await scenes.get(scene.id), saved);
+  const record = await auditLog().findOne({ entityId: scene.id, errorCode: 'sceneChanged' });
+  assert.equal(record.result, 'denied');
+
+  // Cizí uživatel se nedozví, zda je jeho verze aktuální.
+  await expectError(await update(edit('Cizí text.'), { as: 'petr' }), 403, 'userNotAuthorized');
+  await stories.publish(story.id);
+  await expectError(await update(edit('Pozdní změna.')), 409, 'storyNotEditable');
+});
+
+test('scene/update checks the version in the database even for writes in the same millisecond', async () => {
+  const story = await draft();
+  const scene = await addScene(story.id);
+  const options = { now: new Date(scene.updatedAt), expectedUpdatedAt: scene.updatedAt };
+  const saved = await scenes.update(scene.id, { content: 'Nový text.' }, options);
+  assert.ok(saved.updatedAt > scene.updatedAt);
+  assert.equal(await scenes.update(scene.id, { content: 'Zastaralý text.' }, options), null);
+  assert.deepEqual(await scenes.get(scene.id), saved);
 });
 
 test('scene/update turns a scene into final only if no decision appears in between', async () => {
@@ -224,7 +289,9 @@ test('scene/update turns a scene into final only if no decision appears in betwe
 test('scene/update: Authorities do not edit foreign drafts and the audit records their real profiles', async () => {
   const story = await draft();
   const scene = await addScene(story.id);
-  await expectError(await update(full(scene, { name: 'Moderace' }), { as: 'moderator' }), 403, 'userNotAuthorized', { id: scene.id });
+  await expectError(await update(full(scene, { name: 'Moderace' }), { as: 'moderator' }), 403, 'userNotAuthorized', {
+    id: scene.id,
+  });
   const denied = await auditLog().findOne({ entityId: scene.id, actorId: 'moderator' });
   assert.deepEqual(denied.actorProfiles, ['Users', 'Authorities']);
   assert.equal((await scenes.get(scene.id)).name, 'Rozhovor v kavárně');
@@ -235,13 +302,20 @@ test('scene/update maps a database failure to sceneUpdateFailed and audits the e
   const scene = await addScene(story.id);
   const real = client.db('sceneUpdate_story');
   const failingScenes = new Proxy(real.collection('scenes'), {
-    get: (target, key) => (key === 'findOneAndUpdate'
-      ? async () => { throw new Error('connection reset'); }
-      : Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
+    get: (target, key) =>
+      key === 'findOneAndUpdate'
+        ? async () => {
+            throw new Error('connection reset');
+          }
+        : (Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
   });
-  const url = await serve(createStoryApp({
-    db: { collection: (name) => (name === 'scenes' ? failingScenes : real.collection(name)) }, token, clients,
-  }));
+  const url = await serve(
+    createStoryApp({
+      db: { collection: (name) => (name === 'scenes' ? failingScenes : real.collection(name)) },
+      token,
+      clients,
+    }),
+  );
   const original = console.error;
   console.error = () => {};
   let res;

@@ -45,10 +45,12 @@ export const CONTINUE_ERRORS = {
   }, // A4
   // chooseDecision passes these on from the Story Service when the author changed the story meanwhile.
   storyNotPublished: {
-    title: 'Nedostupný příběh', text: 'V hraní nelze pokračovat, protože příběh nebo uložená scéna již nejsou dostupné.',
+    title: 'Nedostupný příběh',
+    text: 'V hraní nelze pokračovat, protože příběh nebo uložená scéna již nejsou dostupné.',
   }, // A4
   sceneNotFound: {
-    title: 'Nedostupný příběh', text: 'V hraní nelze pokračovat, protože příběh nebo uložená scéna již nejsou dostupné.',
+    title: 'Nedostupný příběh',
+    text: 'V hraní nelze pokračovat, protože příběh nebo uložená scéna již nejsou dostupné.',
   }, // A4
   storyNotFound: {
     title: 'Nedostupný příběh',

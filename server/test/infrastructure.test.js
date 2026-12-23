@@ -21,16 +21,19 @@ import { AppError, asyncHandler } from '../src/shared/errors.js';
 async function serve(t, app) {
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const close = () => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  });
+  const close = () =>
+    new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
   t.after(close);
   return { url: `http://127.0.0.1:${server.address().port}`, close };
 }
 
 const jsonOptions = (body, headers = {}) => ({
-  method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+  method: 'POST',
+  headers: { 'content-type': 'application/json', ...headers },
+  body: JSON.stringify(body),
 });
 
 async function stack(t, { storyRouter, timeoutMs = 2000, auditDb } = {}) {
@@ -49,7 +52,9 @@ async function stack(t, { storyRouter, timeoutMs = 2000, auditDb } = {}) {
 test('gateway routes to independent services and readiness checks dependencies over HTTP', async (t) => {
   const { gateway } = await stack(t);
   for (const [path, service] of [
-    ['/api/stories', 'story'], ['/api/playthroughs', 'gameplay'], ['/api/discovery', 'discovery'],
+    ['/api/stories', 'story'],
+    ['/api/playthroughs', 'gameplay'],
+    ['/api/discovery', 'discovery'],
   ]) {
     const health = await fetch(`${gateway.url}${path}/health`);
     assert.equal(health.status, 200);
@@ -61,8 +66,10 @@ test('gateway routes to independent services and readiness checks dependencies o
   const ready = await fetch(`${gateway.url}/api/ready`);
   assert.equal(ready.status, 200);
   assert.deepEqual((await ready.json()).services, {
-    story: { status: 'ok' }, gameplay: { status: 'ok' },
-    discovery: { status: 'ok' }, audit: { status: 'ok' },
+    story: { status: 'ok' },
+    gameplay: { status: 'ok' },
+    discovery: { status: 'ok' },
+    audit: { status: 'ok' },
   });
   for (const path of ['/internal/events', '/api/audit/events', '/api/stories-else/health']) {
     assert.equal((await fetch(`${gateway.url}${path}`)).status, 404);
@@ -80,19 +87,24 @@ test('gateway preserves method, path, query, JSON, auth, request ID and service 
     res.status(201).json({ dtoIn: req.dtoIn, requestId: req.requestId, auth: req.get('authorization') });
   });
   router.delete('/:id', (_req, res) => res.status(204).end());
-  router.get('/conflict', asyncHandler(async () => {
-    throw new AppError(409, 'STORY_CONFLICT', 'Příběh nelze publikovat');
-  }));
+  router.get(
+    '/conflict',
+    asyncHandler(async () => {
+      throw new AppError(409, 'STORY_CONFLICT', 'Příběh nelze publikovat');
+    }),
+  );
   const { gateway } = await stack(t, { storyRouter: router });
   const id = randomUUID();
-  const created = await fetch(`${gateway.url}/api/stories/${id}?genre=sci-fi`, jsonOptions(
-    { title: '  Test  ' }, { 'x-request-id': 'trace-123', authorization: 'Bearer example' },
-  ));
+  const created = await fetch(
+    `${gateway.url}/api/stories/${id}?genre=sci-fi`,
+    jsonOptions({ title: '  Test  ' }, { 'x-request-id': 'trace-123', authorization: 'Bearer example' }),
+  );
   assert.equal(created.status, 201);
   assert.equal(created.headers.get('x-request-id'), 'trace-123');
   assert.deepEqual(await created.json(), {
     dtoIn: { body: { title: 'Test' }, params: { id }, query: { genre: 'sci-fi' } },
-    requestId: 'trace-123', auth: 'Bearer example',
+    requestId: 'trace-123',
+    auth: 'Bearer example',
   });
   const invalid = await fetch(`${gateway.url}/api/stories/${id}?genre=fantasy`, jsonOptions({ title: '' }));
   assert.equal(invalid.status, 400);
@@ -115,10 +127,18 @@ test('audit client sends validated, authenticated and idempotent events between 
   // Audit Service ukládá události do MongoDB, test proto dostane dočasnou databázi v paměti.
   const mongo = await MongoMemoryServer.create();
   const mongoClient = await new MongoClient(mongo.getUri()).connect();
-  t.after(async () => { await mongoClient.close(); await mongo.stop(); });
+  t.after(async () => {
+    await mongoClient.close();
+    await mongo.stop();
+  });
   const { audit, clients, token } = await stack(t, { auditDb: mongoClient.db('infrastructure_audit') });
   const client = createAuditClient(clients.audit, 'story');
-  const event = { id: randomUUID(), type: 'story.published', entityId: 'story-1', occurredAt: new Date().toISOString() };
+  const event = {
+    id: randomUUID(),
+    type: 'story.published',
+    entityId: 'story-1',
+    occurredAt: new Date().toISOString(),
+  };
   const first = await client.record(event, { requestId: 'publish-trace' });
   const second = await client.record(event, { requestId: 'retry-trace' });
   assert.deepEqual(second, first);
@@ -128,9 +148,13 @@ test('audit client sends validated, authenticated and idempotent events between 
   assert.equal(events.length, 1);
   assert.equal(events[0].event.id, event.id);
   await assert.rejects(client.record({ ...event, type: 'story.deleted' }), { status: 409, code: 'EVENT_ID_CONFLICT' });
-  await assert.rejects(clients.audit.request('/internal/events', {
-    method: 'POST', body: { type: 'bad' },
-  }), { status: 400, code: 'VALIDATION_ERROR' });
+  await assert.rejects(
+    clients.audit.request('/internal/events', {
+      method: 'POST',
+      body: { type: 'bad' },
+    }),
+    { status: 400, code: 'VALIDATION_ERROR' },
+  );
   await assert.rejects(clients.audit.request('/internal/events?limit=0'), { status: 400 });
   for (const credentials of ['', 'wrong-token']) {
     const res = await fetch(`${audit.url}/internal/events`, { headers: { 'x-service-token': credentials } });
@@ -142,19 +166,25 @@ test('audit client sends validated, authenticated and idempotent events between 
 test('a login audit survives a lost response and keeps its original ID, timestamp and trace', async (t) => {
   const mongo = await MongoMemoryServer.create();
   const dbClient = await new MongoClient(mongo.getUri()).connect();
-  t.after(async () => { await dbClient.close(); await mongo.stop(); });
+  t.after(async () => {
+    await dbClient.close();
+    await mongo.stop();
+  });
   const db = dbClient.db('retry_audit');
   const { clients } = await stack(t, { auditDb: db });
   const attempts = [];
-  const audit = createAuditClient({
-    async request(path, options) {
-      attempts.push(structuredClone(options));
-      const saved = await clients.audit.request(path, options);
-      // První zápis doběhl, ale odpověď se ke gateway nedostala.
-      if (attempts.length === 1) throw new AppError(504, 'SERVICE_TIMEOUT', 'Timeout');
-      return saved;
+  const audit = createAuditClient(
+    {
+      async request(path, options) {
+        attempts.push(structuredClone(options));
+        const saved = await clients.audit.request(path, options);
+        // První zápis doběhl, ale odpověď se ke gateway nedostala.
+        if (attempts.length === 1) throw new AppError(504, 'SERVICE_TIMEOUT', 'Timeout');
+        return saved;
+      },
     },
-  }, 'gateway');
+    'gateway',
+  );
   const result = await audit.record({ type: 'auth.login', data: { outcome: 'success' } }, { requestId: 'login-1' });
   assert.equal(attempts.length, 2);
   assert.deepEqual(attempts[1], attempts[0]);
@@ -167,12 +197,15 @@ test('a login audit survives a lost response and keeps its original ID, timestam
 test('audit event delivery never retries validation, authentication or ID conflicts', async () => {
   for (const status of [400, 401, 403, 409]) {
     let attempts = 0;
-    const audit = createAuditClient({
-      async request() {
-        attempts++;
-        throw new AppError(status, 'REJECTED', 'Rejected');
+    const audit = createAuditClient(
+      {
+        async request() {
+          attempts++;
+          throw new AppError(status, 'REJECTED', 'Rejected');
+        },
       },
-    }, 'gateway');
+      'gateway',
+    );
     await assert.rejects(audit.record({ type: 'auth.login' }), { status });
     assert.equal(attempts, 1);
   }
@@ -215,8 +248,14 @@ test('service client rejects invalid or oversized responses and does not follow 
   upstream.get('/invalid', (_req, res) => res.send('not JSON'));
   upstream.get('/large', (_req, res) => res.json({ text: 'x'.repeat(1024 * 1024) }));
   upstream.get('/redirect', (_req, res) => res.redirect('/target'));
-  upstream.get('/target', (_req, res) => { hits++; res.json({ ok: true }); });
-  upstream.post('/mutation', (_req, res) => { hits++; res.status(503).json({ error: 'Down', code: 'DOWN' }); });
+  upstream.get('/target', (_req, res) => {
+    hits++;
+    res.json({ ok: true });
+  });
+  upstream.post('/mutation', (_req, res) => {
+    hits++;
+    res.status(503).json({ error: 'Down', code: 'DOWN' });
+  });
   const server = await serve(t, upstream);
   const client = createServiceClient({ name: 'test', url: server.url });
   for (const path of ['/invalid', '/large', '/redirect']) {
@@ -230,7 +269,12 @@ test('service client rejects invalid or oversized responses and does not follow 
 
 test('shared middleware handles invalid JSON, large bodies, invalid IDs, async failures and CORS', async (t) => {
   const router = Router();
-  router.get('/crash', asyncHandler(async () => { throw new Error('private database credentials'); }));
+  router.get(
+    '/crash',
+    asyncHandler(async () => {
+      throw new Error('private database credentials');
+    }),
+  );
   t.mock.method(console, 'error', () => {});
   const { gateway } = await stack(t, { storyRouter: router });
   for (const [body, status, code] of [
@@ -239,7 +283,9 @@ test('shared middleware handles invalid JSON, large bodies, invalid IDs, async f
     [JSON.stringify({ name: 42 }), 400, 'VALIDATION_ERROR'],
   ]) {
     const response = await fetch(`${gateway.url}/api/items`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
     });
     assert.equal(response.status, status);
     assert.equal((await response.json()).code, code);
@@ -254,7 +300,8 @@ test('shared middleware handles invalid JSON, large bodies, invalid IDs, async f
   assert.equal(data.code, 'INTERNAL_ERROR');
   assert.ok(!JSON.stringify(data).includes('credentials'));
   const preflight = await fetch(`${gateway.url}/api/stories`, {
-    method: 'OPTIONS', headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'POST' },
+    method: 'OPTIONS',
+    headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'POST' },
   });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5173');
@@ -267,7 +314,9 @@ test('gateway cannot be used to reach internal service endpoints via encoded tra
   const response = await new Promise((resolve, reject) => {
     const req = http.get(`${gateway.url}/api/stories/..%2f..%2finternal/health`, (res) => {
       let body = '';
-      res.on('data', (chunk) => { body += chunk; });
+      res.on('data', (chunk) => {
+        body += chunk;
+      });
       res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
     });
     req.on('error', reject);

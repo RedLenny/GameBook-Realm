@@ -37,6 +37,7 @@ let ui;
 let components;
 let StoryEditor;
 let ApiError;
+let updateDraft;
 let mockApi;
 const mounted = [];
 const queryClients = [];
@@ -53,6 +54,7 @@ before(async () => {
   components = await load('/src/components/index.js');
   ({ default: StoryEditor } = await load('/src/routes/StoryEditor.jsx'));
   ({ ApiError } = await load('/src/api/apiClient.js'));
+  ({ updateDraft } = await load('/src/components/authoring.js'));
   mockApi = await load('/src/api/mockApi.js');
 });
 
@@ -472,6 +474,94 @@ test('scene form: saving is possible only after a change, then it calls scene/up
   assert.deepEqual(calls, [{ id: second.id, name: 'Nový název', content: 'Text další', type: 'regular' }]);
   assert.equal(saved[0].name, 'Nový název');
   assert.match(text(), /Scéna byla uložena\./);
+});
+
+test('scene form: a background refresh does not replace an edit or silently rebase a conflicting field', async () => {
+  const { story, second } = await draftWithScenes();
+  await mount(editorAt(story.id, second.id), { user: petr });
+  await settle(() => button('Upravit scénu'));
+  await click('Upravit scénu');
+  await type('Text scény', 'Rozepsaný text.');
+  await mockApi.sceneUpdate({ ...second, content: 'Uloženo v jiné kartě.' });
+  await act(async () => {
+    await queryClients.at(-1).invalidateQueries({ queryKey: ['story', story.id] });
+    await wait(20);
+  });
+  assert.equal(inputByLabel('Text scény').value, 'Rozepsaný text.');
+  await click('Uložit scénu');
+  await settle(() => button('Zahodit změny a načíst scénu'));
+  assert.match(text(), /Scéna se mezitím změnila/);
+  assert.equal(inputByLabel('Text scény').value, 'Rozepsaný text.');
+  await click('Zahodit změny a načíst scénu');
+  await settle(() => button('Upravit scénu') && text().includes('Uloženo v jiné kartě.'));
+});
+
+test('scene update retries a disjoint edit only once and uses the latest version on that retry', async () => {
+  const { second } = await draftWithScenes();
+  const versions = [];
+  const api = {
+    ...mockApi,
+    sceneUpdate: async (input, options) => {
+      versions.push(options.expectedUpdatedAt);
+      if (versions.length <= 2) await mockApi.sceneUpdate({ ...second, content: 'Verze ' + versions.length });
+      return mockApi.sceneUpdate(input, options);
+    },
+  };
+  await assert.rejects(updateDraft(api, { scene: second }, { name: 'Změna názvu' }), { code: 'sceneChanged' });
+  assert.equal(versions.length, 2);
+  assert.equal(versions[0], second.updatedAt);
+  assert.ok(versions[1] > versions[0]);
+  const { sceneList } = await mockApi.storyGet(second.storyId);
+  const latest = sceneList.find((item) => item.id === second.id);
+  assert.equal(latest.content, 'Verze 2');
+  assert.equal(latest.name, second.name);
+});
+
+test('a lost scene reply is confirmed only when all edited fields match, without a second write', async () => {
+  const { second } = await draftWithScenes();
+  const lost = new ApiError({ status: 0, code: 'UNAVAILABLE', message: 'Backend není dostupný' });
+  const changes = { name: 'Nový název', content: 'Nový text.' };
+  let writes = 0;
+  const api = {
+    ...mockApi,
+    sceneUpdate: async () => {
+      writes++;
+      throw lost;
+    },
+  };
+  await mockApi.sceneUpdate({ ...second, name: changes.name });
+  await assert.rejects(updateDraft(api, { scene: second }, changes), lost);
+  await assert.rejects(
+    updateDraft({ ...api, storyGet: async () => Promise.reject(lost) }, { scene: second }, changes),
+    lost,
+  );
+  const { scene: saved } = await mockApi.sceneUpdate({ ...second, ...changes });
+  const { scene } = await updateDraft(api, { scene: second }, changes);
+  assert.deepEqual(scene, saved);
+  assert.equal(writes, 3);
+});
+
+test('a story or decision edit recovers its saved fields after a lost reply', async () => {
+  const { first, second } = await draftWithScenes();
+  const { scene } = await mockApi.decisionCreate({ sceneId: first.id, targetSceneId: second.id, text: 'Dále' });
+  const { story } = await mockApi.storyGet(scene.storyId);
+  const decision = scene.decisions[0];
+  const writes = [];
+  const loseReply = (command) => async (input, options) => {
+    writes.push([command, options.expectedUpdatedAt]);
+    await mockApi[command](input, options);
+    throw new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Backend není dostupný' });
+  };
+  const api = { ...mockApi, storyUpdate: loseReply('storyUpdate'), decisionUpdate: loseReply('decisionUpdate') };
+  const header = await updateDraft(api, { story }, { description: 'Nový popis.' });
+  const choice = await updateDraft(api, { scene, decision }, { text: 'Odejít' });
+  assert.equal(header.story.description, 'Nový popis.');
+  assert.equal(choice.scene.decisions[0].text, 'Odejít');
+  assert.equal(choice.scene.decisions[0].targetSceneId, second.id);
+  assert.deepEqual(writes, [
+    ['storyUpdate', story.updatedAt],
+    ['decisionUpdate', scene.updatedAt],
+  ]);
 });
 
 test('scene form: invalid input is shown at the fields and nothing is sent', async () => {

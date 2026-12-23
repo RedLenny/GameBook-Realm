@@ -4,9 +4,26 @@ import { JSDOM } from 'jsdom';
 import { createTestServer } from '../vite.testing.mjs';
 
 // Login page and session handling in a DOM (jsdom): error codes A1–A4, returnTo, 401, return after Google login.
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-for (const key of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'getComputedStyle', 'requestAnimationFrame',
-  'cancelAnimationFrame', 'MutationObserver', 'KeyboardEvent', 'MouseEvent', 'Event', 'DocumentFragment', 'sessionStorage']) {
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost/',
+  pretendToBeVisual: true,
+});
+for (const key of [
+  'window',
+  'document',
+  'HTMLElement',
+  'Node',
+  'Element',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'MutationObserver',
+  'KeyboardEvent',
+  'MouseEvent',
+  'Event',
+  'DocumentFragment',
+  'sessionStorage',
+]) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
@@ -26,7 +43,10 @@ const mounted = [];
 const queryClients = [];
 
 const petr = {
-  id: '100000000000000000002', name: 'Petr', email: 'petr@example.com', profileList: ['Users'],
+  id: '100000000000000000002',
+  name: 'Petr',
+  email: 'petr@example.com',
+  profileList: ['Users'],
   sessionExpiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
 };
 
@@ -88,8 +108,13 @@ async function mountApp(path, { user, api = mockApi, mock = false } = {}) {
   const root = createRoot(document.getElementById('root'));
   mounted.push(root);
   await act(async () => {
-    root.render(h(ui.AppProviders, { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
-      h(router.RouterProvider, { router: memory })));
+    root.render(
+      h(
+        ui.AppProviders,
+        { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
+        h(router.RouterProvider, { router: memory }),
+      ),
+    );
     await wait(10);
   });
   return { memory, queryClient };
@@ -98,7 +123,15 @@ const where = ({ memory }) => memory.state.location.pathname + memory.state.loca
 
 test('returnTo accepts only addresses inside the app', () => {
   assert.equal(session.safeReturnTo('/my/stories?tab=draft'), '/my/stories?tab=draft');
-  for (const bad of ['https://evil.example', '//evil.example', '/\\evil.example', 'stories', '/login', '/login?returnTo=/x', null]) {
+  for (const bad of [
+    'https://evil.example',
+    '//evil.example',
+    '/\\evil.example',
+    'stories',
+    '/login',
+    '/login?returnTo=/x',
+    null,
+  ]) {
     assert.equal(session.safeReturnTo(bad), null, String(bad));
   }
   session.rememberReturnTo('/play/abc');
@@ -119,7 +152,9 @@ test('login page shows the message for every gateway error code (A1–A4)', asyn
   for (const [code, message] of Object.entries(expected)) {
     await mountApp(`/login?error=${code}`, { user: null });
     assert.match(document.querySelector('[role="alert"]').textContent, message, code);
-    assert.ok([...document.querySelectorAll('button')].some((item) => item.textContent === 'Přihlásit se účtem Google'));
+    assert.ok(
+      [...document.querySelectorAll('button')].some((item) => item.textContent === 'Přihlásit se účtem Google'),
+    );
   }
 });
 
@@ -150,7 +185,9 @@ test('401 from any API call ends the session: login with returnTo and an expired
   const app = await mountApp('/my/playthroughs', { user: petr });
   assert.equal(document.querySelector('h1').textContent, 'Moje rozehrané příběhy');
   await act(async () => {
-    apiClient.notifyUnauthorized(new apiClient.ApiError({ status: 401, code: 'NOT_AUTHENTICATED', message: 'Nejste přihlášen.' }));
+    apiClient.notifyUnauthorized(
+      new apiClient.ApiError({ status: 401, code: 'NOT_AUTHENTICATED', message: 'Nejste přihlášen.' }),
+    );
     await wait(10);
   });
   await settle(() => where(app) === '/login?returnTo=%2Fmy%2Fplaythroughs');
@@ -159,7 +196,10 @@ test('401 from any API call ends the session: login with returnTo and an expired
 
 test('session end at sessionExpiresAt is noticed without any click', async () => {
   let signedIn = true;
-  const api = { ...mockApi, getMe: async () => (signedIn ? { ...petr, sessionExpiresAt: new Date(Date.now() + 50).toISOString() } : null) };
+  const api = {
+    ...mockApi,
+    getMe: async () => (signedIn ? { ...petr, sessionExpiresAt: new Date(Date.now() + 50).toISOString() } : null),
+  };
   const app = await mountApp('/my/stories', { api });
   await settle(() => document.querySelector('h1')?.textContent === 'Moje příběhy');
   signedIn = false;

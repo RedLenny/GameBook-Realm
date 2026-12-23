@@ -31,9 +31,13 @@ async function service(name, factory) {
   return url;
 }
 const db = (name) => client.db('ratingCreate_' + name);
-const cookie = (sub) => 'gr_session=' + jwt.sign({ sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
+const cookie = (sub) =>
+  'gr_session=' +
+  jwt.sign({ sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
 function rate(body, { as = 'petr' } = {}) {
   return fetch(gateway + '/api/discovery/rating/create', {
     method: 'POST',
@@ -43,18 +47,34 @@ function rate(body, { as = 'petr' } = {}) {
 }
 async function story({ state = 'published', authorId = 'jan' } = {}) {
   const now = new Date();
-  const { insertedId } = await db('story').collection('stories').insertOne({
-    name: 'Ztracený důkaz', description: 'Detektivka', genre: 'Detektivka', authorId, state,
-    createdAt: now, updatedAt: now, publishedAt: state === 'published' ? now : null,
-  });
+  const { insertedId } = await db('story')
+    .collection('stories')
+    .insertOne({
+      name: 'Ztracený důkaz',
+      description: 'Detektivka',
+      genre: 'Detektivka',
+      authorId,
+      state,
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: state === 'published' ? now : null,
+    });
   return insertedId.toHexString();
 }
 async function playthrough(storyId, { playerId = 'petr', state = 'finished' } = {}) {
   const now = new Date();
-  const { insertedId } = await db('gameplay').collection('playthroughs').insertOne({
-    storyId: new ObjectId(storyId), playerId, state, currentSceneId: new ObjectId(),
-    history: [], startedAt: now, updatedAt: now, finishedAt: state === 'finished' ? now : null,
-  });
+  const { insertedId } = await db('gameplay')
+    .collection('playthroughs')
+    .insertOne({
+      storyId: new ObjectId(storyId),
+      playerId,
+      state,
+      currentSceneId: new ObjectId(),
+      history: [],
+      startedAt: now,
+      updatedAt: now,
+      finishedAt: state === 'finished' ? now : null,
+    });
   return insertedId.toHexString();
 }
 const auditLog = () => db('audit').collection('auditLog');
@@ -76,19 +96,25 @@ before(async () => {
   gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret } }));
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });
 
 test('rating/getMine returns only the signed-in player’s rating across sessions and playthroughs', async () => {
   const storyId = await story();
-  const mine = (as) => fetch(gateway + '/api/discovery/rating/getMine?storyId=' + storyId, {
-    headers: as ? { cookie: cookie(as) } : {},
-  });
+  const mine = (as) =>
+    fetch(gateway + '/api/discovery/rating/getMine?storyId=' + storyId, {
+      headers: as ? { cookie: cookie(as) } : {},
+    });
   assert.equal((await mine()).status, 401);
   assert.equal((await (await mine('petr')).json()).stars, null);
   assert.equal((await rate({ playthroughId: await playthrough(storyId), stars: 4 })).status, 201);
@@ -116,7 +142,9 @@ test('rating/create saves the rating of a finished playthrough and returns the n
   assert.equal(body.ratingCount, 2);
   assert.deepEqual(body.uuAppErrorMap, {});
 
-  const stored = await db('discovery').collection('ratings').findOne({ _id: new ObjectId(body.rating.id) });
+  const stored = await db('discovery')
+    .collection('ratings')
+    .findOne({ _id: new ObjectId(body.rating.id) });
   assert.equal(stored.playerId, 'petr');
   assert.equal(stored.playthroughId.toHexString(), playthroughId);
 
@@ -127,7 +155,6 @@ test('rating/create saves the rating of a finished playthrough and returns the n
   assert.equal(record.actorId, 'petr');
   assert.equal(record.result, 'success');
   assert.deepEqual(record.detail, { stars: 4 });
-
 });
 
 test('rating/create allows one rating per player and story, even from another finished playthrough', async () => {
@@ -135,7 +162,12 @@ test('rating/create allows one rating per player and story, even from another fi
   assert.equal((await rate({ playthroughId: await playthrough(storyId), stars: 4 })).status, 201);
   const again = await rate({ playthroughId: await playthrough(storyId), stars: 1 });
   await expectError(again, 409, 'ratingAlreadyExists', { storyId });
-  assert.equal(await db('discovery').collection('ratings').countDocuments({ storyId: new ObjectId(storyId) }), 1);
+  assert.equal(
+    await db('discovery')
+      .collection('ratings')
+      .countDocuments({ storyId: new ObjectId(storyId) }),
+    1,
+  );
   const denied = await auditLog().findOne({ storyId: new ObjectId(storyId), result: 'denied' });
   assert.equal(denied.errorCode, 'ratingAlreadyExists');
 });
@@ -143,27 +175,40 @@ test('rating/create allows one rating per player and story, even from another fi
 test('rating/create rejects unknown, foreign and unfinished playthroughs', async () => {
   const storyId = await story();
   const missing = new ObjectId().toHexString();
-  await expectError(await rate({ playthroughId: missing, stars: 4 }), 404, 'playthroughNotFound', { playthroughId: missing });
+  await expectError(await rate({ playthroughId: missing, stars: 4 }), 404, 'playthroughNotFound', {
+    playthroughId: missing,
+  });
 
   const foreign = await playthrough(storyId, { playerId: 'eva' });
-  const error = await expectError(await rate({ playthroughId: foreign, stars: 4 }), 403, 'userNotAuthorized',
-    { playthroughId: foreign });
+  const error = await expectError(await rate({ playthroughId: foreign, stars: 4 }), 403, 'userNotAuthorized', {
+    playthroughId: foreign,
+  });
   assert.equal(error.error, 'Uživatel nemá oprávnění hodnotit tento příběh.');
 
   const unfinished = await playthrough(storyId, { state: 'inProgress' });
-  await expectError(await rate({ playthroughId: unfinished, stars: 4 }), 409, 'playthroughNotFinished',
-    { playthroughId: unfinished, state: 'inProgress' });
+  await expectError(await rate({ playthroughId: unfinished, stars: 4 }), 409, 'playthroughNotFinished', {
+    playthroughId: unfinished,
+    state: 'inProgress',
+  });
 
-  const denied = await auditLog().find({ actorId: 'petr', result: 'denied', errorCode: 'playthroughNotFinished' }).toArray();
+  const denied = await auditLog()
+    .find({ actorId: 'petr', result: 'denied', errorCode: 'playthroughNotFinished' })
+    .toArray();
   assert.equal(denied.length, 1);
-  assert.equal(await db('discovery').collection('ratings').countDocuments({ storyId: new ObjectId(storyId) }), 0);
+  assert.equal(
+    await db('discovery')
+      .collection('ratings')
+      .countDocuments({ storyId: new ObjectId(storyId) }),
+    0,
+  );
 });
 
 test('rating/create forbids rating your own story and stories that are no longer published', async () => {
   const ownStory = await story({ authorId: 'jan' });
   const own = await playthrough(ownStory, { playerId: 'jan' });
-  await expectError(await rate({ playthroughId: own, stars: 5 }, { as: 'jan' }), 403, 'ownStoryRatingForbidden',
-    { storyId: ownStory });
+  await expectError(await rate({ playthroughId: own, stars: 5 }, { as: 'jan' }), 403, 'ownStoryRatingForbidden', {
+    storyId: ownStory,
+  });
 
   const draftStory = await story({ state: 'draft' });
   const draft = await playthrough(draftStory);
@@ -171,7 +216,9 @@ test('rating/create forbids rating your own story and stories that are no longer
 
   const deletedStory = new ObjectId().toHexString();
   const deleted = await playthrough(deletedStory);
-  await expectError(await rate({ playthroughId: deleted, stars: 3 }), 409, 'storyNotPublished', { storyId: deletedStory });
+  await expectError(await rate({ playthroughId: deleted, stars: 3 }), 409, 'storyNotPublished', {
+    storyId: deletedStory,
+  });
 });
 
 test('rating/create validates dtoIn and requires a signed-in user', async () => {
@@ -188,7 +235,10 @@ test('rating/create validates dtoIn and requires a signed-in user', async () => 
   for (const [body, key] of cases) {
     const error = await expectError(await rate(body), 400, 'invalidDtoIn');
     const maps = [error.details.missingKeyMap, error.details.invalidTypeKeyMap, error.details.invalidValueKeyMap];
-    assert.ok(maps.some((map) => Object.hasOwn(map, key)), `${key}: ${JSON.stringify(body)}`);
+    assert.ok(
+      maps.some((map) => Object.hasOwn(map, key)),
+      `${key}: ${JSON.stringify(body)}`,
+    );
   }
   await expectError(await rate({ playthroughId, stars: 4 }, { as: null }), 401, 'NOT_AUTHENTICATED');
 
@@ -209,7 +259,9 @@ test('playthrough/getFinished is internal only', async () => {
 
 test('rating/create reports ratingSaveFailed when Gameplay is unreachable', async () => {
   const offline = createServiceClient({ name: 'gameplay', url: 'http://127.0.0.1:9', token, timeoutMs: 500 });
-  const url = await serve(createDiscoveryApp({ db: db('discovery'), token, clients: { ...clients, gameplay: offline } }));
+  const url = await serve(
+    createDiscoveryApp({ db: db('discovery'), token, clients: { ...clients, gameplay: offline } }),
+  );
   const original = console.error;
   console.error = () => {};
   try {
@@ -231,7 +283,9 @@ test('rating/create stores the rating with the stars field of the data model', a
   const storyId = await story();
   const playthroughId = await playthrough(storyId, { playerId: 'olga' });
   const { rating } = await (await rate({ playthroughId, stars: 3 }, { as: 'olga' })).json();
-  const stored = await db('discovery').collection('ratings').findOne({ _id: new ObjectId(rating.id) });
+  const stored = await db('discovery')
+    .collection('ratings')
+    .findOne({ _id: new ObjectId(rating.id) });
   assert.equal(stored.stars, 3);
   assert.equal(stored.value, undefined);
   assert.equal(stored.playthroughId.toHexString(), playthroughId);
@@ -240,14 +294,26 @@ test('rating/create stores the rating with the stars field of the data model', a
 
 test('older ratings saved as value still count in the average and block a second rating', async () => {
   const storyId = await story();
-  await db('discovery').collection('ratings').insertOne({
-    storyId: new ObjectId(storyId), playerId: 'stary', playthroughId: new ObjectId(), value: 2, createdAt: new Date(),
-  });
-  const body = await (await rate({ playthroughId: await playthrough(storyId, { playerId: 'novy' }), stars: 4 }, { as: 'novy' })).json();
+  await db('discovery')
+    .collection('ratings')
+    .insertOne({
+      storyId: new ObjectId(storyId),
+      playerId: 'stary',
+      playthroughId: new ObjectId(),
+      value: 2,
+      createdAt: new Date(),
+    });
+  const body = await (
+    await rate({ playthroughId: await playthrough(storyId, { playerId: 'novy' }), stars: 4 }, { as: 'novy' })
+  ).json();
   assert.equal(body.averageRating, 3);
   assert.equal(body.ratingCount, 2);
-  await expectError(await rate({ playthroughId: await playthrough(storyId, { playerId: 'stary' }), stars: 5 }, { as: 'stary' }),
-    409, 'ratingAlreadyExists', { storyId });
+  await expectError(
+    await rate({ playthroughId: await playthrough(storyId, { playerId: 'stary' }), stars: 5 }, { as: 'stary' }),
+    409,
+    'ratingAlreadyExists',
+    { storyId },
+  );
 });
 
 test('rating/create keeps the saved rating and warns when the average cannot be recalculated', async () => {
@@ -255,13 +321,20 @@ test('rating/create keeps the saved rating and warns when the average cannot be 
   const playthroughId = await playthrough(storyId, { playerId: 'vera' });
   const real = db('discovery');
   const failingRatings = new Proxy(real.collection('ratings'), {
-    get: (target, key) => (key === 'aggregate'
-      ? () => { throw new Error('connection reset'); }
-      : Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
+    get: (target, key) =>
+      key === 'aggregate'
+        ? () => {
+            throw new Error('connection reset');
+          }
+        : (Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key)),
   });
-  const url = await serve(createDiscoveryApp({
-    db: { collection: (name) => (name === 'ratings' ? failingRatings : real.collection(name)) }, token, clients,
-  }));
+  const url = await serve(
+    createDiscoveryApp({
+      db: { collection: (name) => (name === 'ratings' ? failingRatings : real.collection(name)) },
+      token,
+      clients,
+    }),
+  );
   const original = console.error;
   console.error = () => {};
   let res;
@@ -280,4 +353,3 @@ test('rating/create keeps the saved rating and warns when the average cannot be 
   assert.deepEqual(body.uuAppErrorMap, { storyIndexUpdateFailed: { storyId } });
   assert.ok(await real.collection('ratings').findOne({ storyId: new ObjectId(storyId), playerId: 'vera' }));
 });
-

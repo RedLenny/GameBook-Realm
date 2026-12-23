@@ -32,14 +32,19 @@ async function service(name, factory) {
   const url = await serve(factory({ db: db(name), token, clients }));
   clients[name] = createServiceClient({ name, url, token });
 }
-const cookie = (sub, email) => 'gr_session=' + jwt.sign({ sub, email, name: sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
-const start = (sub, email) => fetch(gateway + '/api/playthroughs/start', {
-  method: 'POST',
-  headers: { 'content-type': 'application/json', cookie: cookie(sub, email) },
-  body: JSON.stringify({ storyId: seedStory.id }),
-});
+const cookie = (sub, email) =>
+  'gr_session=' +
+  jwt.sign({ sub, email, name: sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
+const start = (sub, email) =>
+  fetch(gateway + '/api/playthroughs/start', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: cookie(sub, email) },
+    body: JSON.stringify({ storyId: seedStory.id }),
+  });
 
 before(async () => {
   mongo = await MongoMemoryServer.create();
@@ -48,15 +53,24 @@ before(async () => {
   await service('audit', createAuditApp);
   await service('story', createStoryApp);
   await service('gameplay', createGameplayApp);
-  gateway = await serve(createApp({
-    clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('hana@example.com'),
-  }));
+  gateway = await serve(
+    createApp({
+      clients,
+      sessionConfig: { sessionSecret },
+      authorities: parseAuthorities('hana@example.com'),
+    }),
+  );
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });

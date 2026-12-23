@@ -430,6 +430,232 @@ test('retrying a lost reply once creates only one draft, scene and decision, the
   assert.equal((await stack.daos.story.scenes.listByStory(id)).length, 0);
 });
 
+async function openEndingTwice(t) {
+  const { story } = await expectOk(await stack.post('/api/stories/story/create', { name: 'Dvě okna editoru' }), 201);
+  const { scene: start } = await expectOk(
+    await stack.post('/api/stories/scene/create', {
+      storyId: story.id,
+      name: 'Začátek',
+      content: 'Detektiv přijíždí do města.',
+      type: 'initial',
+    }),
+    201,
+  );
+  const { scene } = await expectOk(
+    await stack.post('/api/stories/scene/create', {
+      storyId: story.id,
+      name: 'Závěr',
+      content: 'Původní text.',
+      type: 'final',
+    }),
+    201,
+  );
+  const pageFor = await openBrowser(t);
+  const first = await pageFor('Jan');
+  const second = await pageFor('Jan');
+  for (const page of [first, second]) {
+    await page.goto(stack.gateway + '/editor/' + story.id + '?scene=' + scene.id);
+    await detail(page, scene.name).waitFor();
+  }
+  return { first, second, start, scene };
+}
+
+test('a stale title or decision target does not restore an old description or choice text', async (t) => {
+  const { first, second, start, scene } = await openEndingTwice(t);
+  const form = (page) => page.getByRole('dialog');
+  const save = async (page, label) => {
+    await press(form(page), label);
+    await form(page).waitFor({ state: 'hidden' });
+  };
+  const description = 'Detektiv hledá ztracený důkaz.';
+  const name = 'Záhada v kavárně';
+  for (const page of [first, second]) await press(page, 'Upravit příběh');
+  await form(first).getByLabel('Popis').first().fill(description);
+  await save(first, 'Uložit příběh');
+  await form(second).getByLabel('Název příběhu').first().fill(name);
+  await save(second, 'Uložit příběh');
+  const storyId = scene.storyId;
+  const saved = await stack.daos.story.stories.get(storyId);
+  assert.equal(saved.name, name);
+  assert.equal(saved.description, description);
+
+  const { scene: other } = await expectOk(
+    await stack.post('/api/stories/scene/create', { storyId, name: 'Odchod', content: 'Odcházíš.', type: 'final' }),
+    201,
+  );
+  await expectOk(
+    await stack.post('/api/stories/decision/create', { sceneId: start.id, targetSceneId: scene.id, text: 'Dál' }),
+    201,
+  );
+  for (const page of [first, second]) {
+    await page.goto(stack.gateway + '/editor/' + storyId + '?scene=' + start.id);
+    await press(page, 'Upravit rozhodnutí „Dál“');
+  }
+  const text = 'Ukončit pátrání';
+  await form(first).getByLabel('Text volby').first().fill(text);
+  await save(first, 'Uložit rozhodnutí');
+  await form(second).getByRole('combobox').click();
+  await second.getByRole('option', { name: other.name, exact: true }).click();
+  await save(second, 'Uložit rozhodnutí');
+  const [decision] = (await stack.daos.story.scenes.get(start.id)).decisions;
+  assert.equal(decision.text, text);
+  assert.equal(decision.targetSceneId, other.id);
+});
+
+test('a failed read after a conflict leaves the story and decision dialogs open with the unsaved text', async (t) => {
+  const { first, start, scene } = await openEndingTwice(t);
+  const storyId = scene.storyId;
+  const { scene: source } = await expectOk(
+    await stack.post('/api/stories/decision/create', { sceneId: start.id, targetSceneId: scene.id, text: 'Dál' }),
+    201,
+  );
+  await first.goto(stack.gateway + '/editor/' + storyId + '?scene=' + start.id);
+  const dialog = first.getByRole('dialog');
+  const conflict = async (label, save, discard, command, input) => {
+    const field = dialog.getByLabel(label).first();
+    await field.fill('Rozepsaná změna');
+    await expectOk(await stack.post('/api/stories/' + command, input));
+    const path = '**/api/stories/story/get*';
+    let reads = 0;
+    await first.route(path, (route) => {
+      reads++;
+      return route.abort('failed');
+    });
+    await press(dialog, save);
+    await button(dialog, discard).waitFor();
+    await checkWidth(first, 320);
+    assert.equal(await field.inputValue(), 'Rozepsaná změna');
+    assert.equal(reads, 1);
+    await first.unroute(path);
+    await press(dialog, discard);
+    await dialog.waitFor({ state: 'hidden' });
+  };
+  await press(first, 'Upravit příběh');
+  await conflict('Název příběhu', 'Uložit příběh', 'Zahodit změny a načíst příběh', 'story/update', {
+    id: storyId,
+    name: 'Nový název příběhu',
+  });
+  await first.getByRole('heading', { name: 'Nový název příběhu', exact: true }).waitFor();
+  await press(first, 'Upravit rozhodnutí „Dál“');
+  await conflict('Text volby', 'Uložit rozhodnutí', 'Zahodit změny a načíst rozhodnutí', 'decision/update', {
+    sceneId: start.id,
+    decisionId: source.decisions[0].id,
+    text: 'Konec pátrání',
+    targetSceneId: scene.id,
+  });
+  await button(first, 'Upravit rozhodnutí „Konec pátrání“').waitFor();
+});
+
+test('two editors keep disjoint changes and warn before discarding conflicting text', async (t) => {
+  const { first, second, scene } = await openEndingTwice(t);
+  const edit = async (page, field, value) => {
+    await press(page, 'Upravit scénu');
+    await page.getByLabel(field).first().fill(value);
+  };
+  const save = async (page) => {
+    await press(page, 'Uložit scénu');
+    await button(page, 'Upravit scénu').waitFor();
+  };
+  const name = 'Odhalení';
+  const content = 'Detektiv našel důkaz.';
+  await edit(first, 'Text scény', content);
+  await edit(second, 'Název scény', name);
+  await save(first);
+  await save(second);
+  await visible(detail(second, name), content);
+
+  const newer = 'Detektiv našel druhý důkaz.';
+  const unsaved = 'Rozepsaný text ve druhém okně.';
+  await edit(first, 'Text scény', newer);
+  await edit(second, 'Text scény', unsaved);
+  await save(first);
+  await press(second, 'Uložit scénu');
+  await second
+    .getByRole('alert')
+    .filter({ hasText: 'Scéna se mezitím změnila. Vaše úpravy nebyly uloženy.' })
+    .waitFor();
+  assert.equal(await second.getByLabel('Text scény').first().inputValue(), unsaved);
+  await checkWidth(second, 320);
+  await press(second, 'Zahodit změny a načíst scénu');
+  await visible(detail(second, name), newer);
+  await second.reload();
+  await visible(detail(second, name), newer);
+  assert.equal((await stack.daos.story.scenes.get(scene.id)).content, newer);
+});
+
+test('converting a stale ending keeps new text and confirms a lost reply without a duplicate write', async (t) => {
+  const { first, second, scene } = await openEndingTwice(t);
+  const content = 'Tajemství je odhaleno.';
+  await press(first, 'Upravit scénu');
+  await first.getByLabel('Text scény').first().fill(content);
+  await press(first, 'Uložit scénu');
+  await button(first, 'Upravit scénu').waitFor();
+
+  const replies = [];
+  await second.route('**/api/stories/scene/update', async (route) => {
+    const response = await route.fetch();
+    replies.push(response.status());
+    if (response.ok()) return route.abort('failed');
+    return route.fulfill({ response });
+  });
+  await button(second, 'Změnit na běžnou scénu').press('Enter');
+  await visible(second, 'Typ scény byl změněn na běžnou.');
+  await visible(detail(second, scene.name), content);
+  await second.waitForFunction(() => document.activeElement?.textContent.trim() === 'Přidat rozhodnutí');
+  assert.equal(await second.getByText('Backend není dostupný').count(), 0);
+  assert.deepEqual(replies, [409, 200]);
+  const saved = await stack.daos.story.scenes.get(scene.id);
+  assert.equal(saved.type, 'regular');
+  assert.equal(saved.content, content);
+});
+
+test('a failed delete keeps the editor open and a lost reply confirms missing choices and drafts', async (t) => {
+  const { first, start, scene } = await openEndingTwice(t);
+  const storyId = scene.storyId;
+  await expectOk(
+    await stack.post('/api/stories/decision/create', {
+      sceneId: start.id,
+      targetSceneId: scene.id,
+      text: 'Pokračovat',
+    }),
+    201,
+  );
+  const url = stack.gateway + '/editor/' + storyId + '?scene=' + start.id;
+  const confirm = async (label, action) => {
+    await press(first, label);
+    await press(first.getByRole('dialog'), action);
+  };
+  const removeDraft = () => confirm('Smazat koncept', 'Smazat');
+  const removeDecision = () => confirm('Odstranit volbu „Pokračovat“', 'Odstranit');
+  await first.goto(url);
+  const replies = [];
+  for (const [command, remove] of [
+    ['decision/delete', removeDecision],
+    ['story/deleteDraft', removeDraft],
+  ]) {
+    const path = '**/api/stories/' + command;
+    await first.route(path, (route) => route.abort('failed'), { times: 1 });
+    await remove();
+    await visible(first, 'Backend není dostupný');
+    await button(first, 'Odstranit volbu „Pokračovat“').waitFor();
+    assert.equal(first.url(), url);
+    await first.reload();
+    await first.route(path, async (route) => {
+      replies.push((await route.fetch()).status());
+      await route.abort('failed');
+    });
+  }
+  await removeDecision();
+  await visible(first, 'Rozhodnutí bylo odstraněno.');
+  await visible(first, 'Rozhodnutí (0)');
+  await removeDraft();
+  await first.waitForURL(stack.gateway + '/my/stories');
+  await visible(first, 'Koncept už není k dispozici.');
+  assert.equal(await first.getByText('Backend není dostupný').count(), 0);
+  assert.deepEqual(replies, [200, 200]);
+  assert.equal(await stack.daos.story.stories.get(storyId), null);
+});
+
 test('lost replies for delete, publish and rate recover the state saved by the backend', async (t) => {
   const { story: draft } = await expectOk(
     await stack.post('/api/stories/story/create', { name: 'Ověření uložených změn' }),

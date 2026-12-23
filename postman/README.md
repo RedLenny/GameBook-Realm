@@ -4,11 +4,11 @@
 
 Obsahuje 19 requestů ve třech složkách. Úplná dokumentace aktuálních příkazů včetně dalších endpointů S3 je v [API.md](../API.md).
 
-| Složka | Requesty | Co ověřuje |
-|---|---|---|
-| 0 Systém | Stav služeb (`/api/ready`) | gateway a všechny 4 služby běží |
-| 1 Autor (Jan) | A1–A11 | vytvoření příběhu a scén, rozhodnutí, detail a seznam, publikace a chybové stavy (druhá úvodní scéna, slepá ulička, mazání scény s příchozím rozhodnutím, opakovaná publikace) |
-| 2 Hráč (Petr) | H1–H7 | hraní seed příběhu „Ztracený důkaz“ až do konce, seznam rozehraných her, hodnocení, opakované hodnocení a průměr |
+| Složka        | Requesty                   | Co ověřuje                                                                                                                                                                     |
+| ------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0 Systém      | Stav služeb (`/api/ready`) | gateway a všechny 4 služby běží                                                                                                                                                |
+| 1 Autor (Jan) | A1–A11                     | vytvoření příběhu a scén, rozhodnutí, detail a seznam, publikace a chybové stavy (druhá úvodní scéna, slepá ulička, mazání scény s příchozím rozhodnutím, opakovaná publikace) |
+| 2 Hráč (Petr) | H1–H7                      | hraní seed příběhu „Ztracený důkaz“ až do konce, seznam rozehraných her, hodnocení, opakované hodnocení a průměr                                                               |
 
 Každý request má test na očekávaný stavový kód. Requesty se řetězí: A1 uloží `storyId`, A2 a A3 id scén, H1 `playthroughId`. Proto se pouští shora dolů.
 

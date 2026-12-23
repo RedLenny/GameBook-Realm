@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { isUncertainWrite } from '../api/apiClient.js';
 import { sceneLimits } from '../api/limits.js';
-import { storyKey } from '../playthrough/queries.js';
+import { storyKey, storyListKey } from '../playthrough/queries.js';
 import { useApi } from '../uve/ApiContext.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
 import FormDialog from './FormDialog.jsx';
 import { useMessages } from './Messages.jsx';
 import { useConfirm } from './ConfirmDialog.jsx';
-import { invalidFields, savedScene, useCreationKey } from './authoring.js';
+import { invalidFields, refreshStory, savedScene, updateDraft, useCreationKey } from './authoring.js';
 import { AddIcon } from './icons.jsx';
 
 const { maxDecisionTextLength, maxDecisionsPerScene } = sceneLimits;
@@ -18,15 +19,14 @@ function DecisionForm({ scene, decision, targets, onSaved, onCancel }) {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const creationKey = useCreationKey();
+  const [original] = useState({ scene, decision });
   const [text, setText] = useState(decision?.text ?? '');
   const [targetSceneId, setTargetSceneId] = useState(decision?.targetSceneId ?? '');
   const [errors, setErrors] = useState({});
   const target = targets.find((item) => item.id === targetSceneId);
   const save = useMutation({
     mutationFn: (input) =>
-      decision
-        ? api.decisionUpdate({ ...input, decisionId: decision.id })
-        : api.decisionCreate(input, creationKey(input)),
+      decision ? updateDraft(api, original, input) : api.decisionCreate(input, creationKey(input)),
     onSuccess: async (result) => {
       await savedScene(queryClient, result.scene);
       messages.success(decision ? 'Rozhodnutí bylo upraveno.' : 'Rozhodnutí bylo úspěšně přidáno.');
@@ -67,16 +67,24 @@ function DecisionForm({ scene, decision, targets, onSaved, onCancel }) {
       found.text = `Text volby může mít nejvýše ${maxDecisionTextLength} znaků.`;
     if (!target) found.targetSceneId = 'Vyberte cílovou scénu.';
     setErrors(found);
-    if (!Object.keys(found).length) save.mutate({ sceneId: scene.id, text: text.trim(), targetSceneId });
+    if (!Object.keys(found).length) {
+      const input = { text: text.trim(), targetSceneId };
+      save.mutate(decision ? input : { sceneId: scene.id, ...input });
+    }
+  };
+  const conflict = save.error?.code === 'decisionChanged';
+  const cancel = () => {
+    if (conflict) queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
+    onCancel();
   };
   const resetError = (key) => {
     setErrors(({ [key]: _removed, ...rest }) => rest);
-    save.reset();
+    if (!conflict) save.reset();
   };
   const busy = save.isPending;
 
   return (
-    <FormDialog title={decision ? 'Upravit rozhodnutí' : 'Přidat rozhodnutí'} busy={busy} onCancel={onCancel}>
+    <FormDialog title={decision ? 'Upravit rozhodnutí' : 'Přidat rozhodnutí'} busy={busy} onCancel={cancel}>
       <Stack component="form" noValidate onSubmit={submit} spacing={2.5}>
         <Typography color="textSecondary">
           Výchozí scéna: <strong>{scene.name}</strong>
@@ -115,8 +123,8 @@ function DecisionForm({ scene, decision, targets, onSaved, onCancel }) {
         </TextField>
         {save.isError && !Object.keys(errors).length && <ErrorMessage error={save.error} />}
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }}>
-          <Button variant="outlined" color="inherit" disabled={busy} onClick={onCancel}>
-            Zrušit
+          <Button variant="outlined" color="inherit" disabled={busy} onClick={cancel}>
+            {conflict ? 'Zahodit změny a načíst rozhodnutí' : 'Zrušit'}
           </Button>
           <Button variant="contained" type="submit" disabled={busy}>
             {busy ? 'Ukládám…' : 'Uložit rozhodnutí'}
@@ -133,16 +141,29 @@ export function DecisionActions({ scene, decision, sceneList, onSaved }) {
   const confirm = useConfirm();
   const messages = useMessages();
   const queryClient = useQueryClient();
+  const removed = () => {
+    messages.success('Rozhodnutí bylo odstraněno.');
+    onSaved();
+  };
   const remove = useMutation({
     mutationFn: () => api.decisionDelete({ sceneId: scene.id, decisionId: decision.id }),
     onSuccess: async (result) => {
       await savedScene(queryClient, result.scene);
-      messages.success('Rozhodnutí bylo odstraněno.');
-      onSaved();
+      removed();
     },
-    onError: (error) => {
+    onError: async (error) => {
+      if (isUncertainWrite(error)) {
+        const fresh = await refreshStory(api, queryClient, scene.storyId);
+        const source = fresh?.sceneList?.find((item) => item.id === scene.id);
+        if (source && !source.decisions.some((item) => item.id === decision.id)) {
+          queryClient.invalidateQueries({ queryKey: storyListKey });
+          removed();
+          return;
+        }
+      } else {
+        queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
+      }
       messages.error(error);
-      queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
     },
   });
   const confirmRemoval = async () => {
@@ -199,7 +220,7 @@ function FinalSceneNotice({ scene, onChanged }) {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const change = useMutation({
-    mutationFn: () => api.sceneUpdate({ id: scene.id, name: scene.name, content: scene.content, type: 'regular' }),
+    mutationFn: () => updateDraft(api, { scene }, { type: 'regular' }),
     onSuccess: async (result) => {
       // Before the refreshed scene replaces this notice, so that the focus can move to the new button.
       onChanged();
@@ -208,7 +229,7 @@ function FinalSceneNotice({ scene, onChanged }) {
     },
     onError: (error) => {
       messages.error(error);
-      queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
+      if (!isUncertainWrite(error)) queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
     },
   });
   return (

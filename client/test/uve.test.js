@@ -53,7 +53,9 @@ async function render(path, user = petr) {
   const queryClient = createQueryClient();
   queryClient.setQueryData(['auth', 'me'], user);
   const api = { api: mockApi, mock: false, setMock: null, canSwitchSource: false };
-  const html = renderToString(createElement(AppProviders, { queryClient, api }, createElement(RouterProvider, { router })));
+  const html = renderToString(
+    createElement(AppProviders, { queryClient, api }, createElement(RouterProvider, { router })),
+  );
   return { html, router };
 }
 
@@ -106,7 +108,12 @@ test('Audit log is in the navigation only for Authorities', async () => {
 
 test('the active navigation item is marked', async () => {
   const { html } = await render(paths.myStories);
-  assert.match(html, new RegExp(`class="[^"]*active[^"]*"[^>]*href="${paths.myStories}"|href="${paths.myStories}"[^>]*aria-current="page"`));
+  assert.match(
+    html,
+    new RegExp(
+      `class="[^"]*active[^"]*"[^>]*href="${paths.myStories}"|href="${paths.myStories}"[^>]*aria-current="page"`,
+    ),
+  );
 });
 
 test('header shows the signed-in user, or a sign-in link', async () => {

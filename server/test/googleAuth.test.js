@@ -29,7 +29,16 @@ class FakeGoogle extends OAuth2Client {
     return { tokens: { id_token: 'fake' } };
   }
   async verifyIdToken() {
-    return { getPayload: () => ({ sub: 'g-1', email: 'Richard@Example.cz', email_verified: true, name: 'Richard', picture: 'p', nonce: this.nonce }) };
+    return {
+      getPayload: () => ({
+        sub: 'g-1',
+        email: 'Richard@Example.cz',
+        email_verified: true,
+        name: 'Richard',
+        picture: 'p',
+        nonce: this.nonce,
+      }),
+    };
   }
 }
 
@@ -41,7 +50,11 @@ let auditFails = false;
 let pendingAudit;
 
 before(async () => {
-  google = new FakeGoogle({ clientId: config.clientId, clientSecret: config.clientSecret, redirectUri: config.redirectUri });
+  google = new FakeGoogle({
+    clientId: config.clientId,
+    clientSecret: config.clientSecret,
+    redirectUri: config.redirectUri,
+  });
   events = [];
   const clients = {
     ...createServiceClients(),
@@ -53,7 +66,11 @@ before(async () => {
       },
     },
   };
-  server = createApp({ clients, sessionConfig: config, authRouter: createAuthRouter({ clients, config, oauthClient: google }) }).listen(0);
+  server = createApp({
+    clients,
+    sessionConfig: config,
+    authRouter: createAuthRouter({ clients, config, oauthClient: google }),
+  }).listen(0);
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
@@ -61,7 +78,11 @@ before(async () => {
 after(() => server.close());
 
 const get = (path, headers = {}) => fetch(base + path, { redirect: 'manual', headers });
-const cookies = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+const cookies = (res) =>
+  res.headers
+    .getSetCookie()
+    .map((c) => c.split(';')[0])
+    .join('; ');
 
 async function start() {
   const res = await get('/auth/google');
@@ -89,7 +110,10 @@ test('happy day: session, audit událost a nový účet, podruhé bez duplicity'
   assert.equal(res.headers.get('location'), config.frontendUrl);
   const session = cookies(res);
   assert.match(session, /gr_session=/);
-  assert.match(res.headers.getSetCookie().find((c) => c.startsWith('gr_session')), /HttpOnly/i);
+  assert.match(
+    res.headers.getSetCookie().find((c) => c.startsWith('gr_session')),
+    /HttpOnly/i,
+  );
 
   const event = events[before];
   assert.equal(event.path, '/internal/events');
@@ -166,7 +190,9 @@ test('přihlášení vrátí session i během čekání na zápis auditu', async
   pendingAudit = promise;
   try {
     const res = await fetch(`${base}/auth/google/callback?code=good&state=${s.state}`, {
-      redirect: 'manual', headers: { cookie: s.cookie }, signal: AbortSignal.timeout(1500),
+      redirect: 'manual',
+      headers: { cookie: s.cookie },
+      signal: AbortSignal.timeout(1500),
     });
     assert.equal(res.headers.get('location'), config.frontendUrl);
     assert.match(cookies(res), /gr_session=/);
@@ -186,7 +212,10 @@ test('/me bez session vrací 401, logout vrací 204', async () => {
 
 test('bez Google konfigurace gateway běží a /api/auth vrací 503', async () => {
   const clients = createServiceClients();
-  const app = createApp({ clients, authRouter: createAuthRouter({ clients, config: { ...config, clientId: '' } }) }).listen(0);
+  const app = createApp({
+    clients,
+    authRouter: createAuthRouter({ clients, config: { ...config, clientId: '' } }),
+  }).listen(0);
   await once(app, 'listening');
   try {
     const url = `http://127.0.0.1:${app.address().port}/api`;

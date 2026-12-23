@@ -1,4 +1,5 @@
 import { checkReplay, requestKeyConflict } from '../creationKey.js';
+import { versionedUpdate } from '../version.js';
 import { escapeRegex, fromDoc, isDuplicateKey, newId, page, toDate, toObjectId } from '../../../shared/db.js';
 
 const ordering = {
@@ -72,12 +73,16 @@ export function createStoryDao(db) {
 
     // Upraví název, popis nebo žánr. Ostatní klíče ignoruje.
     // `onlyDraft` (výchozí true) zajistí, že publikovaný příběh zůstane beze změny.
-    async update(id, patch, { onlyDraft = true, now = new Date() } = {}) {
+    async update(id, patch, { onlyDraft = true, now = new Date(), expectedUpdatedAt } = {}) {
       const _id = toObjectId(id);
       if (!_id) return null;
-      const $set = { updatedAt: now };
+      const { filter, updatedAt } = versionedUpdate(
+        onlyDraft ? { _id, state: 'draft' } : { _id },
+        now,
+        expectedUpdatedAt,
+      );
+      const $set = { updatedAt };
       for (const key of EDITABLE) if (patch[key] !== undefined) $set[key] = patch[key];
-      const filter = onlyDraft ? { _id, state: 'draft' } : { _id };
       return fromDoc(await stories.findOneAndUpdate(filter, { $set }, { returnDocument: 'after' }));
     },
 

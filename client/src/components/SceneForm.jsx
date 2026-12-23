@@ -7,7 +7,7 @@ import { useApi } from '../uve/ApiContext.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
 import FormDialog from './FormDialog.jsx';
 import { useMessages } from './Messages.jsx';
-import { invalidFields, savedScene, useCreationKey } from './authoring.js';
+import { invalidFields, savedScene, updateDraft, useCreationKey } from './authoring.js';
 
 export { sceneLimits };
 export const sceneTypeLabels = Object.freeze({ initial: 'Úvodní', regular: 'Běžná', final: 'Koncová' });
@@ -58,12 +58,20 @@ export default function SceneForm({ scene, readOnly = false, dialog = false, has
     source?.id
       ? { name: source.name, content: source.content, type: source.type }
       : { ...empty, type: source?.type ?? empty.type };
+  const [original, setOriginal] = useState(scene);
   const [values, setValues] = useState(() => valuesOf(scene));
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
+  const changed =
+    !editing ||
+    values.name.trim() !== original?.name ||
+    values.content !== original?.content ||
+    values.type !== original?.type;
 
-  // A different scene, or the same one saved elsewhere, replaces what is in the form.
+  // Preserve the draft and the version it was based on during a background refresh.
   useEffect(() => {
+    if (editing && !readOnly && original?.id === scene.id && changed) return;
+    setOriginal(scene);
     setValues(valuesOf(scene));
     setErrors({});
     setServerError(null);
@@ -72,7 +80,7 @@ export default function SceneForm({ scene, readOnly = false, dialog = false, has
   const save = useMutation({
     mutationFn: (input) =>
       editing
-        ? api.sceneUpdate({ id: scene.id, ...input })
+        ? updateDraft(api, { scene: original }, input)
         : api.sceneCreate({ storyId: scene?.storyId, ...input }, creationKey(input)),
     onSuccess: async (result) => {
       setServerError(null);
@@ -98,9 +106,12 @@ export default function SceneForm({ scene, readOnly = false, dialog = false, has
     },
   });
 
-  const changed =
-    !editing || values.name.trim() !== scene.name || values.content !== scene.content || values.type !== scene.type;
   const busy = save.isPending;
+  const conflict = serverError?.code === 'sceneChanged';
+  const cancel = () => {
+    if (conflict) queryClient.invalidateQueries({ queryKey: storyKey(scene.storyId) });
+    onCancel();
+  };
 
   const change = (field) => (event) => {
     setValues((current) => ({ ...current, [field]: event.target.value }));
@@ -167,8 +178,8 @@ export default function SceneForm({ scene, readOnly = false, dialog = false, has
         {!readOnly && (
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
             {onCancel && (
-              <Button variant="outlined" color="inherit" onClick={onCancel} disabled={busy}>
-                Zrušit
+              <Button variant="outlined" color="inherit" onClick={cancel} disabled={busy}>
+                {conflict ? 'Zahodit změny a načíst scénu' : 'Zrušit'}
               </Button>
             )}
             <Button

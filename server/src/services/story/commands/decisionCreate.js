@@ -4,6 +4,7 @@ import { AppError, asyncHandler } from '../../../shared/errors.js';
 import { gatewayPlayer } from '../../../shared/internalAuth.js';
 import { checkReplay, creationId, requestKeyInput } from '../creationKey.js';
 import { sceneLimits } from '../limits.js';
+import { expectedUpdatedAtInput } from '../version.js';
 
 const decisionInput = z.object({
   sceneId: objectIdInput,
@@ -12,7 +13,10 @@ const decisionInput = z.object({
 });
 
 export const decisionCreateSchema = decisionInput.extend({ requestKey: requestKeyInput });
-const decisionUpdateSchema = decisionInput.extend({ decisionId: objectIdInput });
+const decisionUpdateSchema = decisionInput.extend({
+  decisionId: objectIdInput,
+  expectedUpdatedAt: expectedUpdatedAtInput,
+});
 const decisionDeleteSchema = z.object({ sceneId: objectIdInput, decisionId: objectIdInput });
 
 async function checkTarget(scenes, scene, targetSceneId) {
@@ -50,7 +54,7 @@ export function mountDecisions(router, { stories, scenes, audit, token, writeSto
       gatewayPlayer(token),
       commandInput(schema, 'body'),
       asyncHandler(async (req, res) => {
-        const { sceneId, decisionId, text, targetSceneId, requestKey } = req.dtoIn;
+        const { sceneId, decisionId, text, targetSceneId, requestKey, expectedUpdatedAt } = req.dtoIn;
         const { requestId, playerId } = req;
         const record = {
           actorId: playerId,
@@ -65,6 +69,11 @@ export function mountDecisions(router, { stories, scenes, audit, token, writeSto
         const missing = () => new AppError(404, 'sceneNotFound', 'Výchozí scéna nebyla nalezena.', { sceneId });
         const missingDecision = () =>
           new AppError(404, 'decisionNotFound', 'Rozhodnutí nebylo nalezeno.', { sceneId, decisionId });
+        const changed = () =>
+          new AppError(409, 'decisionChanged', 'Rozhodnutí se mezitím změnilo. Vaše úpravy nebyly uloženy.', {
+            sceneId,
+            decisionId,
+          });
 
         let updated,
           replayed = false;
@@ -100,11 +109,21 @@ export function mountDecisions(router, { stories, scenes, audit, token, writeSto
                 return saved(await scenes.removeDecision(sceneId, decisionId));
               }
               record.detail.previousTargetSceneId = previous.targetSceneId;
+              if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== scene.updatedAt) throw changed();
             }
 
             await checkTarget(scenes, scene, targetSceneId);
             const input = { text, targetSceneId };
-            if (action === 'update') return saved(await scenes.updateDecision(sceneId, decisionId, input));
+            if (action === 'update') {
+              const result = await scenes.updateDecision(sceneId, decisionId, input, {
+                expectedUpdatedAt: scene.updatedAt,
+              });
+              if (result) return saved(result);
+              const latest = await scenes.getInStory(storyId, sceneId);
+              if (!latest) throw missing();
+              if (!latest.decisions.some((item) => item.id === decisionId)) throw missingDecision();
+              throw changed();
+            }
 
             const id = creationId(operation, playerId, requestKey, sceneId);
             const existing = id && scene.decisions.find((item) => item.id === id.toHexString());

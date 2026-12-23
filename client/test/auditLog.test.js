@@ -6,9 +6,26 @@ import { createTestServer } from '../vite.testing.mjs';
 // Audit log route (Authorities) in a DOM (jsdom): audit/list with filter and paging in the URL, row detail,
 // empty and error states; the mock audit/list (validation, 403, records written by mock commands);
 // httpApi.auditList calls GET /api/audit/audit/list.
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-for (const key of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'getComputedStyle', 'requestAnimationFrame',
-  'cancelAnimationFrame', 'MutationObserver', 'KeyboardEvent', 'MouseEvent', 'Event', 'DocumentFragment', 'sessionStorage']) {
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost/',
+  pretendToBeVisual: true,
+});
+for (const key of [
+  'window',
+  'document',
+  'HTMLElement',
+  'Node',
+  'Element',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'MutationObserver',
+  'KeyboardEvent',
+  'MouseEvent',
+  'Event',
+  'DocumentFragment',
+  'sessionStorage',
+]) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
@@ -30,11 +47,18 @@ const queryClients = [];
 
 const hours = new Date(Date.now() + 3600 * 1000).toISOString();
 const hana = {
-  id: '100000000000000000009', name: 'Hana', email: 'hana@example.com', profileList: ['Users', 'Authorities'],
+  id: '100000000000000000009',
+  name: 'Hana',
+  email: 'hana@example.com',
+  profileList: ['Users', 'Authorities'],
   sessionExpiresAt: hours,
 };
 const petr = {
-  id: '100000000000000000002', name: 'Petr', email: 'petr@example.com', profileList: ['Users'], sessionExpiresAt: hours,
+  id: '100000000000000000002',
+  name: 'Petr',
+  email: 'petr@example.com',
+  profileList: ['Users'],
+  sessionExpiresAt: hours,
 };
 const JAN = '100000000000000000001';
 const STORY = '6720a1f0c2b5a1d3e4f50001';
@@ -88,7 +112,9 @@ async function settle(check, timeout = 2000) {
 }
 // Types into a MUI TextField found by its label (React listens to the native input event).
 async function type(label, value) {
-  const field = [...document.querySelectorAll('label')].find((item) => item.textContent.replace('*', '').trim() === label);
+  const field = [...document.querySelectorAll('label')].find(
+    (item) => item.textContent.replace('*', '').trim() === label,
+  );
   assert.ok(field, `field "${label}" not found`);
   const input = document.getElementById(field.htmlFor);
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -125,40 +151,83 @@ async function mountApp(path, { user = hana, api = mockApi } = {}) {
   const root = createRoot(document.getElementById('root'));
   mounted.push(root);
   await act(async () => {
-    root.render(h(ui.AppProviders, { queryClient, api: { api, mock: false, setMock: null, canSwitchSource: false } },
-      h(router.RouterProvider, { router: memory })));
+    root.render(
+      h(
+        ui.AppProviders,
+        { queryClient, api: { api, mock: false, setMock: null, canSwitchSource: false } },
+        h(router.RouterProvider, { router: memory }),
+      ),
+    );
     await wait(10);
   });
   return { memory, queryClient };
 }
 const where = ({ memory }) => memory.state.location.pathname + memory.state.location.search;
-const rows = () => [...document.querySelectorAll('table[aria-label="Záznamy audit logu"] tbody tr')]
-  .filter((row) => row.querySelector('td[title]'));
+const rows = () =>
+  [...document.querySelectorAll('table[aria-label="Záznamy audit logu"] tbody tr')].filter((row) =>
+    row.querySelector('td[title]'),
+  );
 
 const record = (n, extra = {}) => ({
-  id: `6720a1f0c2b5a1d3e4f5e${String(n).padStart(3, '0')}`, actorId: JAN, actorName: null, actorProfiles: ['Users'],
-  operation: 'story/create', entityType: 'story', entityId: STORY, storyId: STORY, result: 'success', errorCode: null,
-  detail: { name: 'Ztracený důkaz', genre: 'Detektivka' }, requestId: `req-${n}`, at: '2026-11-13T18:00:00.000Z', ...extra,
+  id: `6720a1f0c2b5a1d3e4f5e${String(n).padStart(3, '0')}`,
+  actorId: JAN,
+  actorName: null,
+  actorProfiles: ['Users'],
+  operation: 'story/create',
+  entityType: 'story',
+  entityId: STORY,
+  storyId: STORY,
+  result: 'success',
+  errorCode: null,
+  detail: { name: 'Ztracený důkaz', genre: 'Detektivka' },
+  requestId: `req-${n}`,
+  at: '2026-11-13T18:00:00.000Z',
+  ...extra,
 });
 const listing = (itemList, total = itemList.length, pageIndex = 0) => ({
-  itemList, pageInfo: { pageIndex, pageSize: 20, total }, uuAppErrorMap: {},
+  itemList,
+  pageInfo: { pageIndex, pageSize: 20, total },
+  uuAppErrorMap: {},
 });
 const recordingApi = (answer) => {
   const calls = [];
-  return { calls, api: { ...mockApi, auditList: async (dtoIn) => { calls.push(dtoIn); return answer(dtoIn); } } };
+  return {
+    calls,
+    api: {
+      ...mockApi,
+      auditList: async (dtoIn) => {
+        calls.push(dtoIn);
+        return answer(dtoIn);
+      },
+    },
+  };
 };
 
 test('Audit log lists audit/list records newest first with Czech labels', async () => {
-  const { api, calls } = recordingApi(() => listing([
-    record(2, { operation: 'scene/update', entityType: 'scene', result: 'denied', errorCode: 'userNotAuthorized',
-      actorId: petr.id, actorProfiles: ['Users', 'Authorities'], at: '2026-11-14T09:15:00.000Z' }),
-    record(1),
-  ]));
+  const { api, calls } = recordingApi(() =>
+    listing([
+      record(2, {
+        operation: 'scene/update',
+        entityType: 'scene',
+        result: 'denied',
+        errorCode: 'userNotAuthorized',
+        actorId: petr.id,
+        actorProfiles: ['Users', 'Authorities'],
+        at: '2026-11-14T09:15:00.000Z',
+      }),
+      record(1),
+    ]),
+  );
   await mountApp('/audit', { api });
   await settle(() => rows().length === 2);
   assert.equal(document.querySelector('h1').textContent, 'Audit log');
   assert.deepEqual(calls[0], {
-    actorId: undefined, storyId: undefined, entityType: undefined, result: undefined, pageIndex: 0, pageSize: 20,
+    actorId: undefined,
+    storyId: undefined,
+    entityType: undefined,
+    result: undefined,
+    pageIndex: 0,
+    pageSize: 20,
   });
   const [first, second] = rows().map((row) => row.textContent);
   assert.match(first, /Úprava scény/);
@@ -182,7 +251,10 @@ test('Audit log shows the user name instead of the id, the id stays in the detai
   assert.doesNotMatch(row.textContent, new RegExp(JAN));
   assert.equal(row.querySelector('[title="' + JAN + '"]').textContent, 'Jan Nováček');
   const toggle = document.querySelector('button[aria-label="Zobrazit detail záznamu"]');
-  await act(async () => { toggle.click(); await wait(10); });
+  await act(async () => {
+    toggle.click();
+    await wait(10);
+  });
   await settle(() => /req-1/.test(text()));
   assert.match(text(), new RegExp(`Jan Nováček · ${JAN}`));
 });
@@ -199,18 +271,27 @@ test('a row opens its detail with the record data and a link to the story', asyn
   await settle(() => rows().length === 1);
   assert.doesNotMatch(text(), /req-1/);
   const toggle = document.querySelector('button[aria-label="Zobrazit detail záznamu"]');
-  await act(async () => { toggle.click(); await wait(10); });
+  await act(async () => {
+    toggle.click();
+    await wait(10);
+  });
   await settle(() => /req-1/.test(text()));
   assert.match(text(), /Detektivka/);
   assert.ok(document.querySelector(`a[href="/stories/${STORY}"]`));
-  assert.equal(document.querySelector('button[aria-label="Skrýt detail záznamu"]').getAttribute('aria-expanded'), 'true');
+  assert.equal(
+    document.querySelector('button[aria-label="Skrýt detail záznamu"]').getAttribute('aria-expanded'),
+    'true',
+  );
 });
 
 test('"Jen tento uživatel" in the detail filters by the actor and keeps it in the URL', async () => {
   const { api, calls } = recordingApi(() => listing([record(1)]));
   const app = await mountApp('/audit', { api });
   await settle(() => rows().length === 1);
-  await act(async () => { document.querySelector('button[aria-label="Zobrazit detail záznamu"]').click(); await wait(10); });
+  await act(async () => {
+    document.querySelector('button[aria-label="Zobrazit detail záznamu"]').click();
+    await wait(10);
+  });
   await click('Jen tento uživatel');
   await settle(() => calls.at(-1).actorId === JAN);
   assert.equal(where(app), `/audit?actorId=${JAN}`);
@@ -253,12 +334,20 @@ test('filter and page are read from the URL; unknown values are ignored', async 
   const app = await mountApp('/audit?result=error&entityType=planet&storyId=xyz&page=2', { api });
   await settle(() => rows().length === 1);
   assert.deepEqual(calls[0], {
-    actorId: undefined, storyId: undefined, entityType: undefined, result: 'error', pageIndex: 1, pageSize: 20,
+    actorId: undefined,
+    storyId: undefined,
+    entityType: undefined,
+    result: 'error',
+    pageIndex: 1,
+    pageSize: 20,
   });
   assert.match(text(), /Záznamy 21–21 z 45/);
   const third = document.querySelector('button[aria-label="Go to page 3"]');
   assert.ok(third, 'pagination with 3 pages');
-  await act(async () => { third.click(); await wait(10); });
+  await act(async () => {
+    third.click();
+    await wait(10);
+  });
   await settle(() => calls.at(-1).pageIndex === 2);
   assert.equal(where(app), '/audit?result=error&page=3');
 });
@@ -268,7 +357,13 @@ test('a failing audit/list shows the backend message with retry', async () => {
   const api = {
     ...mockApi,
     auditList: async () => {
-      if (fail) throw new apiClient.ApiError({ status: 500, code: 'auditListFailed', message: 'Audit log se nepodařilo načíst. Zkuste to prosím znovu.', requestId: 'r-7' });
+      if (fail)
+        throw new apiClient.ApiError({
+          status: 500,
+          code: 'auditListFailed',
+          message: 'Audit log se nepodařilo načíst. Zkuste to prosím znovu.',
+          requestId: 'r-7',
+        });
       return listing([record(1)]);
     },
   };
@@ -299,13 +394,27 @@ test('mock audit/list: seed records newest first, filters, paging and validation
   assert.ok(denied.itemList.every((item) => item.result === 'denied'));
   const jan = await mockApi.auditList({ actorId: JAN, entityType: 'story', storyId: STORY.toUpperCase() });
   assert.ok(jan.itemList.length > 0);
-  assert.ok(jan.itemList.every((item) => item.actorId === JAN && item.entityType === 'story' && item.storyId === STORY));
+  assert.ok(
+    jan.itemList.every((item) => item.actorId === JAN && item.entityType === 'story' && item.storyId === STORY),
+  );
   const second = await mockApi.auditList({ pageIndex: 1, pageSize: 2 });
-  assert.deepEqual(second.itemList.map((item) => item.id), all.itemList.slice(2, 4).map((item) => item.id));
+  assert.deepEqual(
+    second.itemList.map((item) => item.id),
+    all.itemList.slice(2, 4).map((item) => item.id),
+  );
 
-  for (const dtoIn of [{ storyId: 'abc' }, { entityType: 'planet' }, { result: 'ok' }, { pageSize: 101 }, { pageIndex: -1 }]) {
-    await assert.rejects(mockApi.auditList(dtoIn), (error) => error.status === 400 && error.code === 'invalidDtoIn',
-      JSON.stringify(dtoIn));
+  for (const dtoIn of [
+    { storyId: 'abc' },
+    { entityType: 'planet' },
+    { result: 'ok' },
+    { pageSize: 101 },
+    { pageIndex: -1 },
+  ]) {
+    await assert.rejects(
+      mockApi.auditList(dtoIn),
+      (error) => error.status === 400 && error.code === 'invalidDtoIn',
+      JSON.stringify(dtoIn),
+    );
   }
 });
 
@@ -342,5 +451,8 @@ test('httpApi.auditList calls GET /api/audit/audit/list with only the filled fil
     globalThis.fetch = original;
   }
   assert.equal(requests[0].method, 'GET');
-  assert.match(requests[0].url, new RegExp(`/api/audit/audit/list\\?storyId=${STORY}&result=denied&pageIndex=0&pageSize=20$`));
+  assert.match(
+    requests[0].url,
+    new RegExp(`/api/audit/audit/list\\?storyId=${STORY}&result=denied&pageIndex=0&pageSize=20$`),
+  );
 });

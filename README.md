@@ -44,26 +44,26 @@ Pro běžnou instalaci s aktualizací závislostí slouží `npm run install:all
 
 Pro vlastní konfiguraci zkopíruj `.env.example` do `.env.local` v dané složce. Nastav `SESSION_SECRET` pro přihlašování. Pro výslovnou aktualizaci sdíleného nastavení slouží `npm run env:seal` s původním klíčem a vyplněným `server/.env.local`.
 
-| Proměnná | Kde | Výchozí | Popis |
-| --- | --- | --- | --- |
-| `PORT` | server | `3001` | port gateway |
-| `HOST` | server | `127.0.0.1` | adresa, na které poslouchá gateway |
-| `SERVE_CLIENT` | server | `false` | při `true` obslouží gateway také frontend z `client/dist` |
-| `SERVICE_HOST` | server | `127.0.0.1` | adresa, na které poslouchají služby |
-| `STORY_PORT`, `GAMEPLAY_PORT`, `DISCOVERY_PORT`, `AUDIT_PORT` | server | `3002`–`3005` | porty služeb |
-| `STORY_SERVICE_URL`, `GAMEPLAY_SERVICE_URL`, `DISCOVERY_SERVICE_URL`, `AUDIT_SERVICE_URL` | server | `http://127.0.0.1:<port služby>` | adresy služeb, pokud běží jinde |
-| `SERVICE_TIMEOUT_MS` | server | `7500` | timeout volání mezi službami, dvě třetiny z něj má MongoDB na výběr serveru |
-| `INTERNAL_SERVICE_TOKEN` | server | prázdné | token pro volání mezi službami, při prázdném ho vygeneruje `scripts/run.mjs` |
-| `SESSION_SECRET` | server | prázdné | klíč pro podpis session cookie, aspoň 32 znaků |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | server | prázdné | Google OAuth, bez nich `/api/auth/google` vrací 503 |
-| `FRONTEND_URL` | server | `http://localhost:5173` | kam gateway přesměruje po přihlášení |
-| `AUTHORITIES` | server | prázdné | účty s profilem Authorities (e-maily nebo Google sub, oddělené čárkou), ostatní přihlášení mají profil Users |
-| `AUTHORITIES_EMAILS` | server | prázdné | e-maily správců oddělené čárkou. Obě nastavení správců se sloučí při startu gateway |
-| `CORS_ORIGIN` | server | `http://localhost:5173` | povolené originy, oddělené čárkou |
-| `CLIENT_PORT` | client | `5173` | port vývojového serveru Vite |
-| `VITE_USE_MOCK` | client | `false` | `true` nebo `1` zapne mock data |
-| `VITE_API_URL` | client | prázdné | adresa backendu, prázdné znamená relativní `/api` |
-| `PROXY_TARGET` | client | `http://127.0.0.1:3001` | kam dev server přeposílá `/api` |
+| Proměnná                                                                                  | Kde    | Výchozí                          | Popis                                                                                                        |
+| ----------------------------------------------------------------------------------------- | ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `PORT`                                                                                    | server | `3001`                           | port gateway                                                                                                 |
+| `HOST`                                                                                    | server | `127.0.0.1`                      | adresa, na které poslouchá gateway                                                                           |
+| `SERVE_CLIENT`                                                                            | server | `false`                          | při `true` obslouží gateway také frontend z `client/dist`                                                    |
+| `SERVICE_HOST`                                                                            | server | `127.0.0.1`                      | adresa, na které poslouchají služby                                                                          |
+| `STORY_PORT`, `GAMEPLAY_PORT`, `DISCOVERY_PORT`, `AUDIT_PORT`                             | server | `3002`–`3005`                    | porty služeb                                                                                                 |
+| `STORY_SERVICE_URL`, `GAMEPLAY_SERVICE_URL`, `DISCOVERY_SERVICE_URL`, `AUDIT_SERVICE_URL` | server | `http://127.0.0.1:<port služby>` | adresy služeb, pokud běží jinde                                                                              |
+| `SERVICE_TIMEOUT_MS`                                                                      | server | `7500`                           | timeout volání mezi službami, dvě třetiny z něj má MongoDB na výběr serveru                                  |
+| `INTERNAL_SERVICE_TOKEN`                                                                  | server | prázdné                          | token pro volání mezi službami, při prázdném ho vygeneruje `scripts/run.mjs`                                 |
+| `SESSION_SECRET`                                                                          | server | prázdné                          | klíč pro podpis session cookie, aspoň 32 znaků                                                               |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`                         | server | prázdné                          | Google OAuth, bez nich `/api/auth/google` vrací 503                                                          |
+| `FRONTEND_URL`                                                                            | server | `http://localhost:5173`          | kam gateway přesměruje po přihlášení                                                                         |
+| `AUTHORITIES`                                                                             | server | prázdné                          | účty s profilem Authorities (e-maily nebo Google sub, oddělené čárkou), ostatní přihlášení mají profil Users |
+| `AUTHORITIES_EMAILS`                                                                      | server | prázdné                          | e-maily správců oddělené čárkou. Obě nastavení správců se sloučí při startu gateway                          |
+| `CORS_ORIGIN`                                                                             | server | `http://localhost:5173`          | povolené originy, oddělené čárkou                                                                            |
+| `CLIENT_PORT`                                                                             | client | `5173`                           | port vývojového serveru Vite                                                                                 |
+| `VITE_USE_MOCK`                                                                           | client | `false`                          | `true` nebo `1` zapne mock data                                                                              |
+| `VITE_API_URL`                                                                            | client | prázdné                          | adresa backendu, prázdné znamená relativní `/api`                                                            |
+| `PROXY_TARGET`                                                                            | client | `http://127.0.0.1:3001`          | kam dev server přeposílá `/api`                                                                              |
 
 Po změně účtů správců restartuj gateway. Profil se vyhodnotí znovu při dalším požadavku. Přehled auditu zaznamenává změny seznamu správců bez zveřejnění e-mailů. Stav spojení se všemi čtyřmi databázemi ověříš na `/api/ready?database=true`. Pro kontrolu velikosti auditu slouží `npm run audit:archive` (viz [skript pro archivaci](server/scripts/archive-audit.mjs)).
 
@@ -77,10 +77,10 @@ npm run db:seed           # původní ukázka „Ztracený důkaz“
 npm run db:seed:example   # stejný název, jiná ID a děj z Business Requests (kontrola kavárny a nemocnice)
 ```
 
-| Proměnná | Kde | Výchozí | Popis |
-| --- | --- | --- | --- |
-| `MONGODB_URI` | server | `mongodb://127.0.0.1:27017/?directConnection=true` | připojení k MongoDB (lokálně nebo Atlas) |
-| `MONGODB_DB_PREFIX` | server | `gamebook` | prefix názvů databází služeb |
+| Proměnná            | Kde    | Výchozí                                            | Popis                                    |
+| ------------------- | ------ | -------------------------------------------------- | ---------------------------------------- |
+| `MONGODB_URI`       | server | `mongodb://127.0.0.1:27017/?directConnection=true` | připojení k MongoDB (lokálně nebo Atlas) |
+| `MONGODB_DB_PREFIX` | server | `gamebook`                                         | prefix názvů databází služeb             |
 
 Serverové testy si spouští vlastní MongoDB v paměti přes `mongodb-memory-server`, žádná instalace není potřeba. Při prvním spuštění se MongoDB stáhne (na Windows asi 600 MB, v cache pak zabírá kolem 60 MB).
 

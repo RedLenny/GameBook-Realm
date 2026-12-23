@@ -29,9 +29,13 @@ async function service(name, factory) {
   clients[name] = createServiceClient({ name, url, token });
   return url;
 }
-const cookie = (sub) => 'gr_session=' + jwt.sign({ sub }, sessionSecret, {
-  algorithm: 'HS256', issuer: 'gamebook-realm-gateway', expiresIn: '5m',
-});
+const cookie = (sub) =>
+  'gr_session=' +
+  jwt.sign({ sub }, sessionSecret, {
+    algorithm: 'HS256',
+    issuer: 'gamebook-realm-gateway',
+    expiresIn: '5m',
+  });
 function addScene(body, { as = 'jan' } = {}) {
   return fetch(gateway + '/api/stories/scene/create', {
     method: 'POST',
@@ -41,27 +45,39 @@ function addScene(body, { as = 'jan' } = {}) {
 }
 const draft = () => stories.create({ name: 'Ztracený důkaz', genre: 'Detektivka', authorId: 'jan' });
 const scene = (storyId, overrides = {}) => ({
-  storyId, name: 'Rozhovor v kavárně', content: 'Číšník je nervózní a vyhýbá se odpovědím na vaše otázky.',
-  type: 'regular', ...overrides,
+  storyId,
+  name: 'Rozhovor v kavárně',
+  content: 'Číšník je nervózní a vyhýbá se odpovědím na vaše otázky.',
+  type: 'regular',
+  ...overrides,
 });
 const auditLog = () => client.db('sceneCreate_audit').collection('auditLog');
 
 // Služba s podvrženou databází pro chyby, které skutečná MongoDB nevyvolá na požádání.
 async function storyWithDb({ story, scenes }) {
-  return serve(createStoryApp({
-    db: { collection: (name) => (name === 'stories' ? story : scenes) }, token, clients,
-  }));
+  return serve(
+    createStoryApp({
+      db: { collection: (name) => (name === 'stories' ? story : scenes) },
+      token,
+      clients,
+    }),
+  );
 }
 async function quietly(fn) {
   const original = console.error;
   console.error = () => {};
-  try { return await fn(); } finally { console.error = original; }
+  try {
+    return await fn();
+  } finally {
+    console.error = original;
+  }
 }
-const direct = (url, body) => fetch(url + '/api/stories/scene/create', {
-  method: 'POST',
-  headers: { 'content-type': 'application/json', 'x-service-token': token, 'x-player-id': 'jan' },
-  body: JSON.stringify(body),
-});
+const direct = (url, body) =>
+  fetch(url + '/api/stories/scene/create', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-service-token': token, 'x-player-id': 'jan' },
+    body: JSON.stringify(body),
+  });
 
 before(async () => {
   mongo = await MongoMemoryServer.create();
@@ -69,18 +85,25 @@ before(async () => {
   stories = createStoryDao(client.db('sceneCreate_story'));
   await service('audit', createAuditApp);
   await service('story', createStoryApp);
-  gateway = await serve(createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }));
+  gateway = await serve(
+    createApp({ clients, sessionConfig: { sessionSecret }, authorities: parseAuthorities('moderator') }),
+  );
 });
 after(async () => {
-  await Promise.all(servers.map((server) => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.map(
+      (server) =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        }),
+    ),
+  );
   await client?.close();
   await mongo?.stop();
 });
 
-test('scene/create adds a scene to the author\'s draft and audits it', async () => {
+test("scene/create adds a scene to the author's draft and audits it", async () => {
   const story = await draft();
   const res = await addScene(scene(story.id, { name: '  Rozhovor v kavárně ' }));
   assert.equal(res.status, 201);
@@ -95,7 +118,10 @@ test('scene/create adds a scene to the author\'s draft and audits it', async () 
   assert.deepEqual(created.decisions, []);
   assert.equal(created.createdAt, created.updatedAt);
 
-  const stored = await client.db('sceneCreate_story').collection('scenes').findOne({ _id: new ObjectId(created.id) });
+  const stored = await client
+    .db('sceneCreate_story')
+    .collection('scenes')
+    .findOne({ _id: new ObjectId(created.id) });
   assert.equal(stored.storyId.toHexString(), story.id);
 
   const record = await auditLog().findOne({ entityId: created.id });
@@ -137,8 +163,14 @@ test('scene/create rejects other users, published stories and unknown stories', 
   assert.equal(denied.errorCode, 'userNotAuthorized');
 
   const { insertedId } = await client.db('sceneCreate_story').collection('stories').insertOne({
-    name: 'Hotový příběh', description: '', genre: null, authorId: 'jan', state: 'published',
-    createdAt: new Date(), updatedAt: new Date(), publishedAt: new Date(),
+    name: 'Hotový příběh',
+    description: '',
+    genre: null,
+    authorId: 'jan',
+    state: 'published',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    publishedAt: new Date(),
   });
   const published = await addScene(scene(insertedId.toHexString()));
   assert.equal(published.status, 409);
@@ -151,7 +183,10 @@ test('scene/create rejects other users, published stories and unknown stories', 
   assert.equal(missing.status, 404);
   assert.deepEqual(await missing.json().then((e) => [e.code, e.details]), ['storyNotFound', { storyId: missingId }]);
 
-  const scenes = await client.db('sceneCreate_story').collection('scenes').countDocuments({ storyId: new ObjectId(story.id) });
+  const scenes = await client
+    .db('sceneCreate_story')
+    .collection('scenes')
+    .countDocuments({ storyId: new ObjectId(story.id) });
   assert.equal(scenes, 0);
 });
 
@@ -198,7 +233,9 @@ test('scene/create reports a concurrent second initial scene caught by the uniqu
     scenes: {
       // První kontrola úvodní scénu nenajde, mezitím ji ale vložil jiný požadavek.
       findOne: async () => (initialLookups++ === 0 ? null : { _id: existingId, storyId, type: 'initial' }),
-      insertOne: async () => { throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 }); },
+      insertOne: async () => {
+        throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+      },
     },
   });
   const res = await direct(url, scene(storyId.toHexString(), { type: 'initial' }));
@@ -210,7 +247,9 @@ test('scene/create reports a concurrent second initial scene caught by the uniqu
 
 test('scene/create maps database failures to storyLoadFailed and sceneCreateFailed', async () => {
   const storyId = new ObjectId();
-  const down = async () => { throw new Error('db down'); };
+  const down = async () => {
+    throw new Error('db down');
+  };
   const loadUrl = await storyWithDb({ story: { findOne: down }, scenes: {} });
   const load = await quietly(() => direct(loadUrl, scene(storyId.toHexString())));
   assert.equal(load.status, 500);

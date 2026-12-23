@@ -10,6 +10,7 @@ const MAX_NAME_LENGTH = 200;
 const delay = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
 const clone = (value) => structuredClone(value);
 const now = () => new Date().toISOString();
+const nextVersion = (item) => new Date(Math.max(Date.now(), Date.parse(item.updatedAt) + 1)).toISOString();
 let counter = 0;
 // 24 hex characters like a MongoDB ObjectId.
 const newId = () => (Date.now().toString(16) + (counter++).toString(16).padStart(6, '0')).padStart(24, 'f').slice(-24);
@@ -276,20 +277,23 @@ export async function storyCreate({ name, description, genre } = {}, { requestKe
   return { story: clone(story), uuAppErrorMap: {} };
 }
 
-export async function storyUpdate({ id, name, description, genre } = {}) {
+export async function storyUpdate({ id, name, description, genre } = {}, { expectedUpdatedAt } = {}) {
   await delay();
   requireIds({ id });
   const story = ownDraft(id, {
     notAuthorized: 'Tento příběh nemůžete upravovat.',
     notEditable: 'Publikovaný příběh nelze upravovat.',
   });
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== story.updatedAt) {
+    fail(409, 'storyChanged', 'Příběh se mezitím změnil. Vaše úpravy nebyly uloženy.', { storyId: id });
+  }
   const fields = storyFields(
     name,
     description === undefined ? story.description : description,
     genre === undefined ? story.genre : genre,
     story,
   );
-  Object.assign(story, fields, { updatedAt: now() });
+  Object.assign(story, fields, { updatedAt: nextVersion(story) });
   audit({
     operation: 'story/update',
     entityType: 'story',
@@ -429,7 +433,7 @@ export async function sceneCreate({ storyId, name, content, type } = {}, { reque
   }
   const scene = { id, storyId, name: name.trim(), content, type, decisions: [], createdAt: now(), updatedAt: now() };
   scenes.set(scene.id, scene);
-  story.updatedAt = scene.updatedAt;
+  story.updatedAt = nextVersion(story);
   audit({
     operation: 'scene/create',
     entityType: 'scene',
@@ -440,7 +444,7 @@ export async function sceneCreate({ storyId, name, content, type } = {}, { reque
   return { scene: clone(scene), uuAppErrorMap: {} };
 }
 
-export async function sceneUpdate({ id, name, content, type } = {}) {
+export async function sceneUpdate({ id, name, content, type } = {}, { expectedUpdatedAt } = {}) {
   await delay();
   requireIds({ id });
   if (!text(name, sceneLimits.maxNameLength)) invalid({ fields: ['name'] });
@@ -453,6 +457,9 @@ export async function sceneUpdate({ id, name, content, type } = {}) {
     notAuthorized: 'Uživatel nemá oprávnění upravit tuto scénu.',
     notEditable: 'Scény publikovaného příběhu nelze upravovat.',
   });
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== scene.updatedAt) {
+    fail(409, 'sceneChanged', 'Scéna se mezitím změnila. Vaše úpravy nebyly uloženy.', { id });
+  }
   const existingInitial = storyScenes(scene.storyId).find((other) => other.type === 'initial' && other.id !== id);
   if (type === 'initial' && existingInitial) {
     fail(
@@ -470,8 +477,8 @@ export async function sceneUpdate({ id, name, content, type } = {}) {
       { id, decisionCount: scene.decisions.length },
     );
   }
-  Object.assign(scene, { name: name.trim(), content, type, updatedAt: now() });
-  story.updatedAt = scene.updatedAt;
+  Object.assign(scene, { name: name.trim(), content, type, updatedAt: nextVersion(scene) });
+  story.updatedAt = nextVersion(story);
   audit({ operation: 'scene/update', entityType: 'scene', entityId: id, storyId: scene.storyId, detail: { type } });
   return { scene: clone(scene), uuAppErrorMap: {} };
 }
@@ -514,7 +521,7 @@ export async function sceneDelete({ id, removeIncomingDecisions = false } = {}) 
   }
   scenes.delete(id);
   deletedContentIds.add(id);
-  story.updatedAt = now();
+  story.updatedAt = nextVersion(story);
   audit({
     operation: 'scene/delete',
     entityType: 'scene',
@@ -526,13 +533,13 @@ export async function sceneDelete({ id, removeIncomingDecisions = false } = {}) 
 }
 
 export const decisionCreate = (input, options) => changeDecision('create', input, options);
-export const decisionUpdate = (input) => changeDecision('update', input);
+export const decisionUpdate = (input, options) => changeDecision('update', input, options);
 export const decisionDelete = (input) => changeDecision('delete', input);
 
 async function changeDecision(
   action,
   { sceneId, decisionId, text: decisionText, targetSceneId } = {},
-  { requestKey } = {},
+  { requestKey, expectedUpdatedAt } = {},
 ) {
   await delay();
   requireIds({ sceneId });
@@ -550,11 +557,14 @@ async function changeDecision(
   const id = action === 'create' ? submissionId('decision', sceneId, requestKey) : decisionId;
   const previous = scene.decisions.find((item) => item.id === id);
   if (action !== 'create' && !previous) fail(404, 'decisionNotFound', 'Rozhodnutí nebylo nalezeno.');
+  if (action === 'update' && expectedUpdatedAt !== undefined && expectedUpdatedAt !== scene.updatedAt) {
+    fail(409, 'decisionChanged', 'Rozhodnutí se mezitím změnilo. Vaše úpravy nebyly uloženy.', { sceneId, decisionId });
+  }
   if (action === 'delete') {
     scene.decisions = scene.decisions.filter((item) => item.id !== id);
     deletedContentIds.add(id);
-    scene.updatedAt = now();
-    story.updatedAt = scene.updatedAt;
+    scene.updatedAt = nextVersion(scene);
+    story.updatedAt = nextVersion(story);
     audit({
       operation: 'decision/delete',
       entityType: 'decision',
@@ -591,8 +601,8 @@ async function changeDecision(
   }
   if (previous) Object.assign(previous, decision);
   else scene.decisions.push(decision);
-  scene.updatedAt = now();
-  story.updatedAt = scene.updatedAt;
+  scene.updatedAt = nextVersion(scene);
+  story.updatedAt = nextVersion(story);
   audit({
     operation: 'decision/' + action,
     entityType: 'decision',

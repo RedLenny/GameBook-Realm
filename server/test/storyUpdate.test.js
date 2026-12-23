@@ -55,6 +55,22 @@ test('story/update validates the header and prevents editing by other users, inc
   assert.equal(await stack.auditLog().countDocuments({ operation: 'story/update', entityId: id, result: 'denied' }), 5);
 });
 
+test('story/update rejects stale versions without leaking changes to other authors', async () => {
+  const { id, name, updatedAt } = await draft();
+  const edit = { id, name, expectedUpdatedAt: updatedAt };
+  await expectError(await update({ ...edit, expectedUpdatedAt: 123 }), 400, 'invalidDtoIn');
+  const { story } = await expectOk(await update({ ...edit, description: 'Nový popis.' }));
+  assert.ok(story.updatedAt > updatedAt);
+  await expectError(await update(edit, 'petr'), 403, 'userNotAuthorized');
+  await expectError(await update({ ...edit, name: 'Jiný název', description: 'Popis' }), 409, 'storyChanged');
+  assert.deepEqual(await stack.daos.story.stories.get(id), story);
+  const denied = await stack.auditLog().findOne({ entityId: id, errorCode: 'storyChanged' });
+  assert.equal(denied.result, 'denied');
+  assert.deepEqual(denied.detail.fields.sort(), ['description', 'name']);
+  await stack.daos.story.stories.publish(id);
+  await expectError(await update(edit), 409, 'storyNotEditable');
+});
+
 test('story/update preserves long legacy fields only when they are unchanged', async () => {
   const name = 'N'.repeat(119) + ' ';
   const description = 'Ž'.repeat(1999) + '\n';

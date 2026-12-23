@@ -31,9 +31,11 @@ const realFetch = globalThis.fetch;
 // The browser sends the session cookie itself (credentials: 'include'); in Node the test adds it.
 before(async () => {
   process.env.VITE_API_URL = 'http://backend.test';
-  globalThis.fetch = (url, init = {}) => realFetch(String(url).replace('http://backend.test', target ?? stack.gateway), {
-    ...init, headers: { ...init.headers, cookie: stack.cookie(as) },
-  });
+  globalThis.fetch = (url, init = {}) =>
+    realFetch(String(url).replace('http://backend.test', target ?? stack.gateway), {
+      ...init,
+      headers: { ...init.headers, cookie: stack.cookie(as) },
+    });
 
   vite = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
@@ -58,9 +60,11 @@ async function startOutageGateway() {
   await once(dead, 'listening');
   const deadUrl = `http://127.0.0.1:${dead.address().port}`;
   await new Promise((resolve) => dead.close(resolve));
-  const clients = { ...stack.clients, gameplay: createServiceClient({ name: 'gameplay', url: deadUrl, token: stack.token }) };
-  outageGateway = createApp({ clients, sessionConfig: { sessionSecret: stack.sessionSecret } })
-    .listen(0, '127.0.0.1');
+  const clients = {
+    ...stack.clients,
+    gameplay: createServiceClient({ name: 'gameplay', url: deadUrl, token: stack.token }),
+  };
+  outageGateway = createApp({ clients, sessionConfig: { sessionSecret: stack.sessionSecret } }).listen(0, '127.0.0.1');
   await once(outageGateway, 'listening');
   return `http://127.0.0.1:${outageGateway.address().port}`;
 }
@@ -68,10 +72,18 @@ async function startOutageGateway() {
 // Runs fn with the session of another user, then switches back to Petr.
 async function asUser(sub, fn) {
   as = sub;
-  try { return await fn(); } finally { as = PETR; }
+  try {
+    return await fn();
+  } finally {
+    as = PETR;
+  }
 }
 
-const failure = (promise) => promise.then(() => assert.fail('the call should fail'), (error) => error);
+const failure = (promise) =>
+  promise.then(
+    () => assert.fail('the call should fail'),
+    (error) => error,
+  );
 const bucText = (error, map) => messages.describeError(error, map).text;
 const sceneShape = (scene) => {
   assert.equal(typeof scene.id, 'string');
@@ -81,7 +93,8 @@ const sceneShape = (scene) => {
   for (const decision of scene.decisionList) assert.deepEqual(Object.keys(decision).sort(), ['id', 'text']);
 };
 const progressShape = (progress) => {
-  for (const key of ['visitedSceneCount', 'totalSceneCount', 'percent']) assert.equal(typeof progress[key], 'number', key);
+  for (const key of ['visitedSceneCount', 'totalSceneCount', 'percent'])
+    assert.equal(typeof progress[key], 'number', key);
 };
 
 test('start: the detail and the start give what the story detail and SceneCard show', async () => {
@@ -98,7 +111,10 @@ test('start: the detail and the start give what the story detail and SceneCard s
   assert.equal(started.currentScene.id, initial.id);
   assert.equal(started.currentScene.type, 'initial');
   assert.ok(started.currentScene.decisionList.length > 0);
-  assert.ok(!('targetSceneId' in started.currentScene.decisionList[0]), 'the player does not see where a decision leads');
+  assert.ok(
+    !('targetSceneId' in started.currentScene.decisionList[0]),
+    'the player does not see where a decision leads',
+  );
   progressShape(started.progress);
 });
 
@@ -138,14 +154,19 @@ test('continue: the list card, "Pokračovat" and decisions work on the saved pla
   // Play on until the story ends (first decision each time).
   let state = next;
   for (let step = 0; step < 10 && state.playthrough.state === 'inProgress'; step += 1) {
-    state = await api.playthroughChooseDecision({ playthroughId: item.id, decisionId: state.currentScene.decisionList[0].id });
+    state = await api.playthroughChooseDecision({
+      playthroughId: item.id,
+      decisionId: state.currentScene.decisionList[0].id,
+    });
   }
   assert.equal(state.playthrough.state, 'finished');
   assert.equal(state.currentScene.type, 'final');
   assert.deepEqual(state.currentScene.decisionList, []);
   assert.deepEqual((await api.playthroughList({ state: 'inProgress' })).itemList, []);
 
-  const late = await failure(api.playthroughChooseDecision({ playthroughId: item.id, decisionId: initial.decisions[0].id }));
+  const late = await failure(
+    api.playthroughChooseDecision({ playthroughId: item.id, decisionId: initial.decisions[0].id }),
+  );
   assert.equal(late.code, 'playthroughNotInProgress');
   assert.match(bucText(late, messages.CHOOSE_ERRORS), /dokončené/);
 });
@@ -156,8 +177,9 @@ test('errors of the real backend get the BUC messages', async () => {
   assert.equal(bucText(unknown, messages.START_ERRORS), 'Příběh nebyl nalezen.');
 
   // A draft of another author cannot be played (A2).
-  const { story: draft } = await asUser(OTHER,
-    () => api.storyCreate({ name: 'Rozepsaný příběh', description: 'Koncept', genre: 'Test' }));
+  const { story: draft } = await asUser(OTHER, () =>
+    api.storyCreate({ name: 'Rozepsaný příběh', description: 'Koncept', genre: 'Test' }),
+  );
   const notPublished = await failure(api.playthroughStart({ storyId: draft.id }));
   assert.equal(notPublished.code, 'storyNotPublished');
   assert.equal(bucText(notPublished, messages.START_ERRORS), 'Tento příběh momentálně není dostupný pro hraní.');
@@ -176,12 +198,20 @@ test('Gameplay Service down: start, continue and a decision show A4, A5 and A6 o
     await stack.quietly(async () => {
       const start = await failure(api.playthroughStart({ storyId: seedStory.id }));
       assert.ok(start.status >= 500, `${start.status} ${start.code}`);
-      assert.deepEqual(messages.describeError(start, messages.START_ERRORS), messages.START_ERRORS.playthroughCreateFailed);
+      assert.deepEqual(
+        messages.describeError(start, messages.START_ERRORS),
+        messages.START_ERRORS.playthroughCreateFailed,
+      );
 
       const resume = await failure(api.playthroughGet(playthrough.id));
-      assert.deepEqual(messages.describeError(resume, messages.CONTINUE_ERRORS), messages.CONTINUE_ERRORS.playthroughLoadFailed);
+      assert.deepEqual(
+        messages.describeError(resume, messages.CONTINUE_ERRORS),
+        messages.CONTINUE_ERRORS.playthroughLoadFailed,
+      );
 
-      const choose = await failure(api.playthroughChooseDecision({ playthroughId: playthrough.id, decisionId: initial.decisions[0].id }));
+      const choose = await failure(
+        api.playthroughChooseDecision({ playthroughId: playthrough.id, decisionId: initial.decisions[0].id }),
+      );
       const shown = messages.describeError(choose, messages.CHOOSE_ERRORS);
       assert.equal(shown.text, 'Nepodařilo se uložit váš postup. Zkuste to prosím znovu.');
       assert.equal(shown.retry, true);

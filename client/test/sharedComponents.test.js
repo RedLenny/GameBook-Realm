@@ -4,9 +4,25 @@ import { JSDOM } from 'jsdom';
 import { createTestServer } from '../vite.testing.mjs';
 
 // Shared components in a DOM (jsdom): auth guard, loading, errors, confirm dialog and messages.
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-for (const key of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'getComputedStyle', 'requestAnimationFrame',
-  'cancelAnimationFrame', 'MutationObserver', 'KeyboardEvent', 'MouseEvent', 'Event', 'DocumentFragment']) {
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost/',
+  pretendToBeVisual: true,
+});
+for (const key of [
+  'window',
+  'document',
+  'HTMLElement',
+  'Node',
+  'Element',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'MutationObserver',
+  'KeyboardEvent',
+  'MouseEvent',
+  'Event',
+  'DocumentFragment',
+]) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
@@ -59,8 +75,10 @@ after(async () => {
 const h = (...args) => React.createElement(...args);
 const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const text = () => document.body.textContent;
-const button = (label) => [...document.querySelectorAll('button, [role="menuitem"]')]
-  .find((item) => item.textContent.trim() === label || item.getAttribute('aria-label') === label);
+const button = (label) =>
+  [...document.querySelectorAll('button, [role="menuitem"]')].find(
+    (item) => item.textContent.trim() === label || item.getAttribute('aria-label') === label,
+  );
 async function click(label) {
   const target = button(label);
   assert.ok(target, `button "${label}" not found in: ${text()}`);
@@ -89,7 +107,9 @@ async function mount(children, { user, api = mockApi } = {}) {
   const root = createRoot(document.getElementById('root'));
   mounted.push(root);
   await act(async () => {
-    root.render(h(ui.AppProviders, { queryClient, api: { api, mock: false, setMock: null, canSwitchSource: false } }, children));
+    root.render(
+      h(ui.AppProviders, { queryClient, api: { api, mock: false, setMock: null, canSwitchSource: false } }, children),
+    );
     await wait(10);
   });
   return root;
@@ -122,7 +142,13 @@ test('auth guard lets a signed-in user through and checks the Authorities profil
 test('auth guard shows loading while the session is checked and an error with retry when it fails', async () => {
   let calls = 0;
   let answer = () => new Promise(() => {});
-  const api = { ...mockApi, getMe: () => { calls += 1; return answer(); } };
+  const api = {
+    ...mockApi,
+    getMe: () => {
+      calls += 1;
+      return answer();
+    },
+  };
   await mountApp('/my/playthroughs', { api });
   assert.match(text(), /Ověřuji přihlášení…/);
   assert.equal(document.querySelector('[role="status"]') !== null, true);
@@ -168,14 +194,27 @@ test('confirm dialog waits for the action, keeps a failure visible and closes af
     attempt += 1;
     await wait(20);
     if (attempt === 1) {
-      throw new ApiError({ status: 409, code: 'initialSceneDeleteForbidden', message: 'Úvodní scénu nelze smazat.', requestId: 'r-42' });
+      throw new ApiError({
+        status: 409,
+        code: 'initialSceneDeleteForbidden',
+        message: 'Úvodní scénu nelze smazat.',
+        requestId: 'r-42',
+      });
     }
   };
   function Harness() {
     const [open, setOpen] = React.useState(true);
     return h(components.ConfirmDialog, {
-      open, title: 'Smazat scénu?', message: 'Tuto akci nelze vrátit.', confirmLabel: 'Smazat', destructive: true,
-      onConfirm, onClose: (confirmed) => { closed.push(confirmed); setOpen(false); },
+      open,
+      title: 'Smazat scénu?',
+      message: 'Tuto akci nelze vrátit.',
+      confirmLabel: 'Smazat',
+      destructive: true,
+      onConfirm,
+      onClose: (confirmed) => {
+        closed.push(confirmed);
+        setOpen(false);
+      },
     });
   }
   await mount(h(Harness));
@@ -194,7 +233,11 @@ test('useConfirm answers true on confirm and false on cancel', async () => {
   const answers = [];
   function Asker() {
     const confirm = components.useConfirm();
-    return h('button', { onClick: async () => answers.push(await confirm({ title: 'Publikovat příběh?', confirmLabel: 'Publikovat' })) }, 'Zeptat se');
+    return h(
+      'button',
+      { onClick: async () => answers.push(await confirm({ title: 'Publikovat příběh?', confirmLabel: 'Publikovat' })) },
+      'Zeptat se',
+    );
   }
   await mount(h(Asker));
   await click('Zeptat se');
@@ -211,19 +254,32 @@ test('useConfirm answers true on confirm and false on cancel', async () => {
 test('messages show success and the backend message of an ApiError, one after another', async () => {
   function Sender() {
     const messages = components.useMessages();
-    return h('button', {
-      onClick: () => {
-        messages.success('Scéna byla uložena.');
-        messages.error(new ApiError({ status: 409, code: 'storyNotEditable', message: 'Scény publikovaného příběhu nelze upravovat.' }));
+    return h(
+      'button',
+      {
+        onClick: () => {
+          messages.success('Scéna byla uložena.');
+          messages.error(
+            new ApiError({
+              status: 409,
+              code: 'storyNotEditable',
+              message: 'Scény publikovaného příběhu nelze upravovat.',
+            }),
+          );
+        },
       },
-    }, 'Uložit');
+      'Uložit',
+    );
   }
   await mount(h(Sender));
   await click('Uložit');
   await settle(() => /Scéna byla uložena\./.test(text()));
   assert.doesNotMatch(text(), /nelze upravovat/);
   const close = document.querySelector('[role="alert"] button[aria-label]');
-  await act(async () => { close.click(); await wait(10); });
+  await act(async () => {
+    close.click();
+    await wait(10);
+  });
   await settle(() => /Scény publikovaného příběhu nelze upravovat\./.test(text()));
 });
 
@@ -239,7 +295,9 @@ test('QueryState shows loading, error with retry, then the data', async () => {
         return { story: { name: 'Ztracený důkaz' } };
       },
     });
-    return h(components.QueryState, { query, loadingLabel: 'Načítám příběh…' }, (data) => h('p', null, data.story.name));
+    return h(components.QueryState, { query, loadingLabel: 'Načítám příběh…' }, (data) =>
+      h('p', null, data.story.name),
+    );
   }
   await mount(h(Story));
   assert.match(text(), /Načítám příběh…/);
@@ -250,14 +308,19 @@ test('QueryState shows loading, error with retry, then the data', async () => {
 });
 
 test('errorText: backend message, plain text, or a generic message for unknown errors', () => {
-  assert.equal(components.errorText(new ApiError({ status: 400, code: 'x', message: 'DtoIn není platný.' })), 'DtoIn není platný.');
+  assert.equal(
+    components.errorText(new ApiError({ status: 400, code: 'x', message: 'DtoIn není platný.' })),
+    'DtoIn není platný.',
+  );
   assert.equal(components.errorText('Vlastní text'), 'Vlastní text');
   assert.equal(components.errorText(new TypeError('x is undefined')), 'Něco se pokazilo. Zkuste to prosím znovu.');
   assert.equal(components.errorText(null), '');
 });
 
-const crumbs = () => [...document.querySelector('nav[aria-label="Drobečková navigace"]').querySelectorAll('li:not([aria-hidden])')]
-  .map((item) => item.textContent);
+const crumbs = () =>
+  [...document.querySelector('nav[aria-label="Drobečková navigace"]').querySelectorAll('li:not([aria-hidden])')].map(
+    (item) => item.textContent,
+  );
 
 test('breadcrumbs follow the route behind the auth guard', async () => {
   await mountApp('/editor/6720a1f0c2b5a1d3e4f50001', { user: petr });
@@ -271,8 +334,16 @@ test('confirm dialog closes with the × button as a cancel', async () => {
   function Harness() {
     const [open, setOpen] = React.useState(true);
     return h(components.ConfirmDialog, {
-      open, title: 'Odstranit scénu', message: 'Opravdu?', details: ['Tuto akci nelze vrátit.'], destructive: true,
-      onConfirm: () => assert.fail('must not confirm'), onClose: (confirmed) => { closed.push(confirmed); setOpen(false); },
+      open,
+      title: 'Odstranit scénu',
+      message: 'Opravdu?',
+      details: ['Tuto akci nelze vrátit.'],
+      destructive: true,
+      onConfirm: () => assert.fail('must not confirm'),
+      onClose: (confirmed) => {
+        closed.push(confirmed);
+        setOpen(false);
+      },
     });
   }
   await mount(h(Harness));

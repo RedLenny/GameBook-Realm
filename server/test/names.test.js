@@ -12,10 +12,14 @@ const stack = useStack('names');
 const [s1001, s1002] = seedScenes;
 
 const as = (sub, claims) => ({ cookie: stack.cookie(sub, claims) });
-const post = (path, body, headers) => fetch(stack.gateway + path, {
-  method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
-});
-const list = (headers, query = {}) => fetch(`${stack.gateway}/api/playthroughs/list?${new URLSearchParams(query)}`, { headers });
+const post = (path, body, headers) =>
+  fetch(stack.gateway + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+const list = (headers, query = {}) =>
+  fetch(`${stack.gateway}/api/playthroughs/list?${new URLSearchParams(query)}`, { headers });
 
 // ---------- playthrough/list: currentSceneName ----------
 
@@ -26,9 +30,16 @@ test('playthrough/list returns the name of the scene where the player stopped', 
   assert.equal(body.itemList[0].currentSceneId, s1001.id);
   assert.equal(body.itemList[0].currentSceneName, 'Příchod do kavárny');
 
-  await expectOk(await post('/api/playthroughs/chooseDecision', {
-    playthroughId: playthrough.id, decisionId: s1001.decisions[0].id,
-  }, petr));
+  await expectOk(
+    await post(
+      '/api/playthroughs/chooseDecision',
+      {
+        playthroughId: playthrough.id,
+        decisionId: s1001.decisions[0].id,
+      },
+      petr,
+    ),
+  );
   body = await expectOk(await list(petr));
   assert.equal(body.itemList[0].currentSceneId, s1002.id);
   assert.equal(body.itemList[0].currentSceneName, s1002.name);
@@ -38,7 +49,9 @@ test('playthrough/list returns currentSceneName null when the scene no longer ex
   const player = as('ghost-scene');
   const { playthrough } = await expectOk(await post('/api/playthroughs/start', { storyId: seedStory.id }, player), 201);
   const ghost = new ObjectId();
-  await stack.db('gameplay').collection('playthroughs')
+  await stack
+    .db('gameplay')
+    .collection('playthroughs')
     .updateOne({ _id: new ObjectId(playthrough.id) }, { $set: { currentSceneId: ghost } });
   const body = await expectOk(await list(player));
   assert.equal(body.itemList[0].currentSceneId, ghost.toHexString());
@@ -46,16 +59,32 @@ test('playthrough/list returns currentSceneName null when the scene no longer ex
 });
 
 test('story/summaries returns scene names only for scenes of the requested published stories', async () => {
-  const draft = (await expectOk(await stack.post('/api/stories/story/create', { name: 'Koncept' }, { as: 'jan' }), 201)).story;
-  const draftScene = (await expectOk(await stack.post('/api/stories/scene/create', {
-    storyId: draft.id, name: 'Tajná scéna', content: 'Obsah konceptu', type: 'initial',
-  }, { as: 'jan' }), 201)).scene;
+  const draft = (await expectOk(await stack.post('/api/stories/story/create', { name: 'Koncept' }, { as: 'jan' }), 201))
+    .story;
+  const draftScene = (
+    await expectOk(
+      await stack.post(
+        '/api/stories/scene/create',
+        {
+          storyId: draft.id,
+          name: 'Tajná scéna',
+          content: 'Obsah konceptu',
+          type: 'initial',
+        },
+        { as: 'jan' },
+      ),
+      201,
+    )
+  ).scene;
   const ask = (body) => stack.clients.story.request('/internal/story/summaries', { method: 'POST', body });
 
   const result = await ask({ storyIds: [seedStory.id, draft.id], sceneIds: [s1001.id, s1002.id, draftScene.id] });
   assert.deepEqual(
     result.sceneList.map(({ id, storyId, name }) => [id, storyId, name]).sort(),
-    [[s1001.id, seedStory.id, s1001.name], [s1002.id, seedStory.id, s1002.name]].sort(),
+    [
+      [s1001.id, seedStory.id, s1001.name],
+      [s1002.id, seedStory.id, s1002.name],
+    ].sort(),
   );
   // Scéna publikovaného příběhu, který v požadavku není, se nevrátí.
   assert.deepEqual((await ask({ storyIds: [draft.id], sceneIds: [s1001.id] })).sceneList, []);
@@ -73,38 +102,63 @@ test('audit records carry the session name of the user, diacritics included', as
   assert.equal(record.actorName, 'Jan Nováček');
 
   const moderator = as('moderator', { name: 'Moderátor Věra' });
-  const page = await expectOk(await fetch(`${stack.gateway}/api/audit/audit/list?actorId=jan-names`, { headers: moderator }));
+  const page = await expectOk(
+    await fetch(`${stack.gateway}/api/audit/audit/list?actorId=jan-names`, { headers: moderator }),
+  );
   assert.equal(page.itemList[0].actorName, 'Jan Nováček');
 });
 
 test('denied commands are audited with the name too', async () => {
   const petr = as('petr-denied', { name: 'Petr' });
-  await expectError(await post('/api/stories/scene/create', {
-    storyId: seedStory.id, name: 'Cizí scéna', content: 'x', type: 'regular',
-  }, petr), 403, 'userNotAuthorized');
+  await expectError(
+    await post(
+      '/api/stories/scene/create',
+      {
+        storyId: seedStory.id,
+        name: 'Cizí scéna',
+        content: 'x',
+        type: 'regular',
+      },
+      petr,
+    ),
+    403,
+    'userNotAuthorized',
+  );
   const record = await stack.auditLog().findOne({ actorId: 'petr-denied', operation: 'scene/create' });
   assert.equal(record.result, 'denied');
   assert.equal(record.actorName, 'Petr');
 });
 
 test('a session without a name falls back to the user id as actorName', async () => {
-  const { story } = await expectOk(await post('/api/stories/story/create', { name: 'Bezejmenný' }, as('no-name', { name: undefined })), 201);
+  const { story } = await expectOk(
+    await post('/api/stories/story/create', { name: 'Bezejmenný' }, as('no-name', { name: undefined })),
+    201,
+  );
   const record = await stack.auditLog().findOne({ actorId: 'no-name', operation: 'story/create' });
   assert.ok(story.id);
   assert.equal(record.actorName, 'no-name');
 });
 
 test('the name header from a browser is ignored, only the session name counts', async () => {
-  await expectOk(await post('/api/stories/story/create', { name: 'Podvržené jméno' }, {
-    ...as('spoof-check', { name: 'Skutečné jméno' }), 'x-player-name': encodeURIComponent('Administrátor'),
-  }), 201);
+  await expectOk(
+    await post(
+      '/api/stories/story/create',
+      { name: 'Podvržené jméno' },
+      {
+        ...as('spoof-check', { name: 'Skutečné jméno' }),
+        'x-player-name': encodeURIComponent('Administrátor'),
+      },
+    ),
+    201,
+  );
   const record = await stack.auditLog().findOne({ actorId: 'spoof-check' });
   assert.equal(record.actorName, 'Skutečné jméno');
 });
 
 test('audit/create requires actorName', async () => {
   const res = await fetch(`${stack.urls.audit}/internal/audit/create`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-service-token': stack.token },
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-service-token': stack.token },
     body: JSON.stringify({ actorId: 'jan', operation: 'story/create', entityType: 'story', result: 'success' }),
   });
   await expectError(res, 400, 'invalidDtoIn');

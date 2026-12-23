@@ -4,9 +4,26 @@ import { JSDOM } from 'jsdom';
 import { createTestServer } from '../vite.testing.mjs';
 
 // Continue Playthrough FE in a DOM (jsdom): list of playthroughs in progress, resumed scene, decisions, errors A1–A6.
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-for (const key of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'getComputedStyle', 'requestAnimationFrame',
-  'cancelAnimationFrame', 'MutationObserver', 'KeyboardEvent', 'MouseEvent', 'Event', 'DocumentFragment', 'sessionStorage']) {
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost/',
+  pretendToBeVisual: true,
+});
+for (const key of [
+  'window',
+  'document',
+  'HTMLElement',
+  'Node',
+  'Element',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'MutationObserver',
+  'KeyboardEvent',
+  'MouseEvent',
+  'Event',
+  'DocumentFragment',
+  'sessionStorage',
+]) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
@@ -26,7 +43,10 @@ const mounted = [];
 const queryClients = [];
 
 const petr = {
-  id: '100000000000000000002', name: 'Petr', email: 'petr@example.com', profileList: ['Users'],
+  id: '100000000000000000002',
+  name: 'Petr',
+  email: 'petr@example.com',
+  profileList: ['Users'],
   sessionExpiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
 };
 
@@ -88,18 +108,25 @@ async function mountApp(path, { user, api = mockApi, mock = false } = {}) {
   const root = createRoot(document.getElementById('root'));
   mounted.push(root);
   await act(async () => {
-    root.render(h(ui.AppProviders, { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
-      h(router.RouterProvider, { router: memory })));
+    root.render(
+      h(
+        ui.AppProviders,
+        { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
+        h(router.RouterProvider, { router: memory }),
+      ),
+    );
     await wait(10);
   });
   return { memory, queryClient };
 }
 const where = ({ memory }) => memory.state.location.pathname + memory.state.location.search;
 
-const buttons = (label) => [...document.querySelectorAll('button, a')].filter((item) => item.textContent.trim() === label);
+const buttons = (label) =>
+  [...document.querySelectorAll('button, a')].filter((item) => item.textContent.trim() === label);
 const sceneName = () => document.querySelector('section[aria-label^="Scéna"] h2')?.textContent;
 const decisionButtons = () => [...document.querySelectorAll('ul[aria-label="Rozhodnutí"] button')];
-const apiError = (status, code) => new apiClient.ApiError({ status, code, message: `backend: ${code}`, requestId: 'r-2' });
+const apiError = (status, code) =>
+  new apiClient.ApiError({ status, code, message: `backend: ${code}`, requestId: 'r-2' });
 async function press(element) {
   await act(async () => {
     element.click();
@@ -108,9 +135,16 @@ async function press(element) {
 }
 
 const scene = (id, name, decisions = [], type = 'regular') => ({
-  id, name, type, content: `Text scény ${name}.`, decisionList: decisions.map(([decisionId, text]) => ({ id: decisionId, text })),
+  id,
+  name,
+  type,
+  content: `Text scény ${name}.`,
+  decisionList: decisions.map(([decisionId, text]) => ({ id: decisionId, text })),
 });
-const kitchen = scene('s-kitchen', 'Prohlídka kuchyně', [['d-fridge', 'Zkontrolovat lednici.'], ['d-desk', 'Prohlédnout pracovní desku.']]);
+const kitchen = scene('s-kitchen', 'Prohlídka kuchyně', [
+  ['d-fridge', 'Zkontrolovat lednici.'],
+  ['d-desk', 'Prohlédnout pracovní desku.'],
+]);
 const fridge = scene('s-fridge', 'Lednice', [['d-back', 'Vrátit se do kavárny.']]);
 const ending = scene('s-end', 'Důkaz nalezen', [], 'final');
 const run = (state = 'inProgress', currentScene = kitchen) => ({
@@ -120,7 +154,10 @@ const run = (state = 'inProgress', currentScene = kitchen) => ({
 });
 
 test('A1: without playthroughs in progress the list points to the catalog', async () => {
-  await mountApp('/my/playthroughs', { user: petr, api: { ...mockApi, playthroughList: async () => ({ itemList: [] }) } });
+  await mountApp('/my/playthroughs', {
+    user: petr,
+    api: { ...mockApi, playthroughList: async () => ({ itemList: [] }) },
+  });
   await settle(() => /Žádné rozehrané příběhy/.test(text()));
   assert.match(text(), /Nemáte žádné rozehrané příběhy\. Vyberte si příběh z katalogu a začněte hrát\./);
   assert.ok(document.querySelector('a[href="/stories"]'));
@@ -136,12 +173,30 @@ test('the list shows progress and last played; "Pokračovat" resumes from the sa
       lists.push(dtoIn.state);
       return {
         itemList: [
-          { id: 'run-1', storyId: 'story-1', storyName: 'Ztracený důkaz', state: 'inProgress', currentSceneName: 'Prohlídka kuchyně', updatedAt: now.toISOString(), progressPercent: 48 },
-          { id: 'run-2', storyId: 'story-2', storyName: 'Tajemství panství', state: 'inProgress', updatedAt: '2025-01-12T09:14:00Z', progressPercent: 20 },
+          {
+            id: 'run-1',
+            storyId: 'story-1',
+            storyName: 'Ztracený důkaz',
+            state: 'inProgress',
+            currentSceneName: 'Prohlídka kuchyně',
+            updatedAt: now.toISOString(),
+            progressPercent: 48,
+          },
+          {
+            id: 'run-2',
+            storyId: 'story-2',
+            storyName: 'Tajemství panství',
+            state: 'inProgress',
+            updatedAt: '2025-01-12T09:14:00Z',
+            progressPercent: 20,
+          },
         ],
       };
     },
-    playthroughGet: async (id) => { gets.push(id); return run(); },
+    playthroughGet: async (id) => {
+      gets.push(id);
+      return run();
+    },
     playthroughChooseDecision: async ({ playthroughId, decisionId }) => {
       assert.deepEqual([playthroughId, decisionId], ['run-1', 'd-fridge']);
       return { ...run('inProgress', fridge), progress: { visitedSceneCount: 13, totalSceneCount: 25, percent: 52 } };
@@ -176,8 +231,17 @@ test('the list shows progress and last played; "Pokračovat" resumes from the sa
 
 test('after the start the playthrough screen shows the kept scene at once, without the resume note', async () => {
   let gets = 0;
-  const api = { ...mockApi, playthroughGet: async () => { gets += 1; return run(); } };
-  const app = await mountApp('/my/playthroughs', { user: petr, api: { ...api, playthroughList: async () => ({ itemList: [] }) } });
+  const api = {
+    ...mockApi,
+    playthroughGet: async () => {
+      gets += 1;
+      return run();
+    },
+  };
+  const app = await mountApp('/my/playthroughs', {
+    user: petr,
+    api: { ...api, playthroughList: async () => ({ itemList: [] }) },
+  });
   app.queryClient.setQueryData(playthrough.playthroughKey('run-1'), run());
   await act(async () => {
     app.memory.navigate('/play/run-1');
@@ -212,12 +276,23 @@ test('a late refresh of a cached playthrough cannot undo a saved choice', async 
 test('loading errors use the messages of the BUC (A2, A4, A5)', async () => {
   const cases = [
     ['userNotAuthorized', 403, /Nemáte oprávnění pokračovat v tomto hraní\./, false],
-    ['storyUnavailable', 404, /V hraní nelze pokračovat, protože příběh nebo uložená scéna již nejsou dostupné\./, false],
+    [
+      'storyUnavailable',
+      404,
+      /V hraní nelze pokračovat, protože příběh nebo uložená scéna již nejsou dostupné\./,
+      false,
+    ],
     ['playthroughLoadFailed', 500, /Nepodařilo se načíst uložený postup\. Zkuste to prosím znovu\./, true],
   ];
   for (const [code, status, message, retry] of cases) {
     let failing = true;
-    const api = { ...mockApi, playthroughGet: async () => { if (failing) throw apiError(status, code); return run(); } };
+    const api = {
+      ...mockApi,
+      playthroughGet: async () => {
+        if (failing) throw apiError(status, code);
+        return run();
+      },
+    };
     await mountApp('/play/run-1', { user: petr, api });
     await settle(() => message.test(text()), 4000);
     assert.equal(buttons('Zkusit znovu').length, retry ? 1 : 0, code);
@@ -256,8 +331,13 @@ test('a playthrough changed in another window is loaded again', async () => {
   let gets = 0;
   const api = {
     ...mockApi,
-    playthroughGet: async () => { gets += 1; return gets === 1 ? run() : run('inProgress', fridge); },
-    playthroughChooseDecision: async () => { throw apiError(409, 'playthroughChanged'); },
+    playthroughGet: async () => {
+      gets += 1;
+      return gets === 1 ? run() : run('inProgress', fridge);
+    },
+    playthroughChooseDecision: async () => {
+      throw apiError(409, 'playthroughChanged');
+    },
   };
   await mountApp('/play/run-1', { user: petr, api });
   await settle(() => decisionButtons().length === 2);
@@ -284,7 +364,10 @@ test('a finished playthrough sends the selected stars and handles a previously s
     storyGet: async () => ({ story: { authorId: 'another-author' } }),
     ratingGetMine: async () => ({ storyId: 'story-1', stars: null }),
     playthroughGet: async () => run('finished', ending),
-    ratingCreate: async (vote) => { votes.push(vote); return {}; },
+    ratingCreate: async (vote) => {
+      votes.push(vote);
+      return {};
+    },
   };
   await mountApp('/play/run-1', { user: petr, api });
   await settle(() => buttons('Odeslat hodnocení').length === 1);
@@ -295,7 +378,13 @@ test('a finished playthrough sends the selected stars and handles a previously s
   assert.deepEqual(votes, [{ playthroughId: 'run-1', stars: 4 }]);
 
   await mountApp('/play/run-1', {
-    user: petr, api: { ...api, ratingCreate: async () => { throw apiError(409, 'ratingAlreadyExists'); } },
+    user: petr,
+    api: {
+      ...api,
+      ratingCreate: async () => {
+        throw apiError(409, 'ratingAlreadyExists');
+      },
+    },
   });
   await settle(() => buttons('Odeslat hodnocení').length === 1);
   await press(document.querySelector('input[type="radio"][value="5"]'));
@@ -322,7 +411,10 @@ test('a fresh session looks up the player’s vote before offering the rating fo
   await click('Zkusit znovu');
   await settle(() => /Tento příběh jste už ohodnotili/.test(text()));
   assert.equal(buttons('Odeslat hodnocení').length, 0);
-  await mountApp('/play/run-1', { user: petr, api: { ...api, storyGet: async () => ({ story: { authorId: petr.id } }) } });
+  await mountApp('/play/run-1', {
+    user: petr,
+    api: { ...api, storyGet: async () => ({ story: { authorId: petr.id } }) },
+  });
   await settle(() => /Konec příběhu/.test(text()));
   assert.equal(buttons('Odeslat hodnocení').length, 0);
   assert.equal(attempts, 2, 'the author cannot rate their own story');

@@ -9,7 +9,7 @@ import { paths } from '../uve/paths.js';
 import ErrorMessage from './ErrorMessage.jsx';
 import FormDialog from './FormDialog.jsx';
 import { useMessages } from './Messages.jsx';
-import { invalidFields, useCreationKey } from './authoring.js';
+import { invalidFields, updateDraft, useCreationKey } from './authoring.js';
 import { AddIcon } from './icons.jsx';
 
 const genres = [
@@ -38,12 +38,14 @@ function validateStory({ name, description, genre }, original) {
 }
 
 // The same fields create a draft on My Stories and edit its header in the editor.
-function StoryForm({ story, onClose }) {
+function StoryForm({ story: currentStory, onClose }) {
   const { api } = useApi();
   const creationKey = useCreationKey();
   const messages = useMessages();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // Keep the version the author started editing across background refreshes.
+  const [story] = useState(currentStory);
   const [values, setValues] = useState({
     name: story?.name ?? '',
     description: story?.description ?? '',
@@ -51,8 +53,7 @@ function StoryForm({ story, onClose }) {
   });
   const [errors, setErrors] = useState({});
   const save = useMutation({
-    mutationFn: (input) =>
-      story ? api.storyUpdate({ id: story.id, ...input }) : api.storyCreate(input, creationKey(input)),
+    mutationFn: (input) => (story ? updateDraft(api, { story }, input) : api.storyCreate(input, creationKey(input))),
     onSuccess: async ({ story: saved }) => {
       const key = storyKey(saved.id);
       await queryClient.cancelQueries({ queryKey: key });
@@ -77,10 +78,15 @@ function StoryForm({ story, onClose }) {
       setErrors(invalidFields(error, ['name', 'description', 'genre']));
     },
   });
+  const conflict = save.error?.code === 'storyChanged';
+  const cancel = () => {
+    if (conflict) queryClient.invalidateQueries({ queryKey: storyKey(story.id) });
+    onClose();
+  };
   const change = (field, value) => {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors(({ [field]: _removed, ...rest }) => rest);
-    save.reset();
+    if (!conflict) save.reset();
   };
   const submit = (event) => {
     event.preventDefault();
@@ -105,7 +111,7 @@ function StoryForm({ story, onClose }) {
   const title = story ? 'Upravit příběh' : 'Vytvořit příběh';
 
   return (
-    <FormDialog title={title} busy={busy} onCancel={onClose}>
+    <FormDialog title={title} busy={busy} onCancel={cancel}>
       <Stack component="form" noValidate onSubmit={submit} spacing={2.5} sx={{ pt: 1 }}>
         <TextField
           autoFocus
@@ -145,8 +151,8 @@ function StoryForm({ story, onClose }) {
         />
         {save.isError && !Object.keys(errors).length && <ErrorMessage error={save.error} />}
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }}>
-          <Button variant="outlined" color="inherit" disabled={busy} onClick={onClose}>
-            Zrušit
+          <Button variant="outlined" color="inherit" disabled={busy} onClick={cancel}>
+            {conflict ? 'Zahodit změny a načíst příběh' : 'Zrušit'}
           </Button>
           <Button variant="contained" type="submit" disabled={busy}>
             {busy ? 'Ukládám…' : story ? 'Uložit příběh' : title}

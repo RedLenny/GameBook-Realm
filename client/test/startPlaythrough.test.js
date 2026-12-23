@@ -4,9 +4,26 @@ import { JSDOM } from 'jsdom';
 import { createTestServer } from '../vite.testing.mjs';
 
 // Start Playthrough FE in a DOM (jsdom): story detail, start, initial scene, in-progress dialog and errors A1–A5.
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
-for (const key of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'getComputedStyle', 'requestAnimationFrame',
-  'cancelAnimationFrame', 'MutationObserver', 'KeyboardEvent', 'MouseEvent', 'Event', 'DocumentFragment', 'sessionStorage']) {
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'http://localhost/',
+  pretendToBeVisual: true,
+});
+for (const key of [
+  'window',
+  'document',
+  'HTMLElement',
+  'Node',
+  'Element',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'MutationObserver',
+  'KeyboardEvent',
+  'MouseEvent',
+  'Event',
+  'DocumentFragment',
+  'sessionStorage',
+]) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
@@ -26,7 +43,10 @@ const mounted = [];
 const queryClients = [];
 
 const petr = {
-  id: '100000000000000000002', name: 'Petr', email: 'petr@example.com', profileList: ['Users'],
+  id: '100000000000000000002',
+  name: 'Petr',
+  email: 'petr@example.com',
+  profileList: ['Users'],
   sessionExpiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
 };
 
@@ -88,8 +108,13 @@ async function mountApp(path, { user, api = mockApi, mock = false } = {}) {
   const root = createRoot(document.getElementById('root'));
   mounted.push(root);
   await act(async () => {
-    root.render(h(ui.AppProviders, { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
-      h(router.RouterProvider, { router: memory })));
+    root.render(
+      h(
+        ui.AppProviders,
+        { queryClient, api: { api, mock, setMock: null, canSwitchSource: false } },
+        h(router.RouterProvider, { router: memory }),
+      ),
+    );
     await wait(10);
   });
   return { memory, queryClient };
@@ -99,7 +124,8 @@ const where = ({ memory }) => memory.state.location.pathname + memory.state.loca
 const STORY = '6720a1f0c2b5a1d3e4f50001';
 const buttons = (label) => [...document.querySelectorAll('button')].filter((item) => item.textContent.trim() === label);
 const sceneCards = () => document.querySelectorAll('section[aria-label^="Scéna"]');
-const apiError = (status, code, details) => new apiClient.ApiError({ status, code, message: `backend: ${code}`, details, requestId: 'r-1' });
+const apiError = (status, code, details) =>
+  new apiClient.ApiError({ status, code, message: `backend: ${code}`, details, requestId: 'r-1' });
 
 // Mock API with a fresh in-progress state per test: playthroughStart is replaced when a test needs it.
 function api(overrides = {}) {
@@ -133,8 +159,9 @@ test('story detail shows the story and "Začít hrát" starts the playthrough at
   assert.ok(decisions.length >= 1);
   assert.equal(buttons('Začít hrát')[0].disabled, true, 'started once');
 
-  const playthroughId = [...app.queryClient.getQueryCache().getAll()]
-    .find((query) => query.queryKey[0] === 'playthrough')?.queryKey[1];
+  const playthroughId = [...app.queryClient.getQueryCache().getAll()].find(
+    (query) => query.queryKey[0] === 'playthrough',
+  )?.queryKey[1];
   assert.ok(playthroughId, 'start result kept for the playthrough screen');
   await act(async () => {
     decisions[0].click();
@@ -214,7 +241,12 @@ test('start errors use the messages of the BUC (A1–A5), "Zkusit znovu" only fo
     let calls = 0;
     await mountApp(`/stories/${STORY}`, {
       user: petr,
-      api: api({ playthroughStart: async () => { calls += 1; throw apiError(status, code); } }),
+      api: api({
+        playthroughStart: async () => {
+          calls += 1;
+          throw apiError(status, code);
+        },
+      }),
     });
     await settle(() => buttons('Začít hrát').length === 1);
     await click('Začít hrát');
@@ -232,7 +264,12 @@ test('a draft story cannot be started and the detail works without rating', asyn
   const draft = { id: STORY, name: 'Rozepsaný příběh', description: '', state: 'draft', authorId: petr.id };
   await mountApp(`/stories/${STORY}`, {
     user: petr,
-    api: api({ storyGet: async () => ({ story: draft }), ratingGetStats: async () => { throw apiError(503, 'x'); } }),
+    api: api({
+      storyGet: async () => ({ story: draft }),
+      ratingGetStats: async () => {
+        throw apiError(503, 'x');
+      },
+    }),
   });
   await settle(() => document.querySelector('h1')?.textContent === 'Rozepsaný příběh');
   assert.match(text(), /Příběh zatím není publikovaný/);
@@ -266,11 +303,25 @@ test('an unknown story shows the error with retry', async () => {
 test('describeError: unknown technical errors get the BUC message, other unknown codes keep the backend one', () => {
   const known = playthrough.describeError(apiError(404, 'storyNotFound'), playthrough.START_ERRORS);
   assert.equal(known.title, 'Příběh nebyl nalezen.');
-  for (const [status, code] of [[500, 'somethingNew'], [502, 'SERVICE_UNAVAILABLE'], [504, 'SERVICE_TIMEOUT'], [0, 'NETWORK_ERROR']]) {
-    assert.deepEqual(playthrough.describeError(apiError(status, code), playthrough.START_ERRORS), playthrough.START_ERRORS.playthroughCreateFailed);
+  for (const [status, code] of [
+    [500, 'somethingNew'],
+    [502, 'SERVICE_UNAVAILABLE'],
+    [504, 'SERVICE_TIMEOUT'],
+    [0, 'NETWORK_ERROR'],
+  ]) {
+    assert.deepEqual(
+      playthrough.describeError(apiError(status, code), playthrough.START_ERRORS),
+      playthrough.START_ERRORS.playthroughCreateFailed,
+    );
   }
-  assert.equal(playthrough.describeError(apiError(502, 'x'), playthrough.CONTINUE_ERRORS).title, 'Chyba při načítání hraní');
-  assert.equal(playthrough.describeError(apiError(502, 'x'), playthrough.CHOOSE_ERRORS).title, 'Chyba při ukládání postupu');
+  assert.equal(
+    playthrough.describeError(apiError(502, 'x'), playthrough.CONTINUE_ERRORS).title,
+    'Chyba při načítání hraní',
+  );
+  assert.equal(
+    playthrough.describeError(apiError(502, 'x'), playthrough.CHOOSE_ERRORS).title,
+    'Chyba při ukládání postupu',
+  );
   // Passed on from the Story Service when the story changed during the playthrough (Continue A4).
   for (const code of ['storyNotPublished', 'sceneNotFound']) {
     assert.match(playthrough.describeError(apiError(409, code), playthrough.CHOOSE_ERRORS).text, /již nejsou dostupné/);

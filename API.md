@@ -24,9 +24,9 @@ Interní příkazy mezi službami (`/internal/...`) nejsou veřejné a gateway j
 
 ### Autorizace a profily
 
-| Profil | Kdo | Co smí |
-| --- | --- | --- |
-| `Users` | každý přihlášený uživatel | tvorba vlastních příběhů, hraní, hodnocení |
+| Profil        | Kdo                                                                           | Co smí                                                             |
+| ------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `Users`       | každý přihlášený uživatel                                                     | tvorba vlastních příběhů, hraní, hodnocení                         |
 | `Authorities` | účty z proměnných `AUTHORITIES` a `AUTHORITIES_EMAILS`, v demo režimu Správce | navíc moderace (čtení cizích konceptů, mazání příběhů) a audit log |
 
 - Přihlášení drží podepsaná session cookie (HttpOnly), kterou nastaví `/api/auth/google/callback`. Klient ji posílá automaticky (`credentials: 'include'`).
@@ -38,12 +38,12 @@ Interní příkazy mezi službami (`/internal/...`) nejsou veřejné a gateway j
 
 Aplikační příkazy Story, Gameplay, Discovery a Audit mají dvě adresy se stejnými kontrolami:
 
-| Služba | Hlavní adresa | Krátká adresa podle Application Modelu |
-| --- | --- | --- |
-| Story | `/api/stories/story/get` | `/story/get` |
-| Gameplay | `/api/playthroughs/start` | `/playthrough/start` |
-| Discovery | `/api/discovery/rating/create` | `/rating/create` |
-| Audit | `/api/audit/audit/list` | `/audit/list` |
+| Služba    | Hlavní adresa                  | Krátká adresa podle Application Modelu |
+| --------- | ------------------------------ | -------------------------------------- |
+| Story     | `/api/stories/story/get`       | `/story/get`                           |
+| Gameplay  | `/api/playthroughs/start`      | `/playthrough/start`                   |
+| Discovery | `/api/discovery/rating/create` | `/rating/create`                       |
+| Audit     | `/api/audit/audit/list`        | `/audit/list`                          |
 
 Frontend používá hlavní adresy (`client/src/api/httpApi.js`). V tomto dokumentu jsou uvedené hlavní adresy.
 Krátké adresy podle Application Modelu překládají kódy chyb `storyNotEditable` na `storyPublished`, `storyAlreadyPublished` na `storyNotConcept` a u `/playthrough/get` také `sceneLoadFailed` na `playthroughLoadFailed`. Stavové HTTP kódy se nemění.
@@ -88,13 +88,13 @@ Stejný klíč s jinými daty vrací `409 requestKeyConflict`.
 
 ## 2. Přihlášení a session
 
-| Metoda | Adresa | Popis |
-| --- | --- | --- |
-| GET | `/api/auth/google` | Přesměruje na přihlášení Google (OAuth 2.0 / OpenID Connect s PKCE). Volá se přesměrováním celé stránky, ne `fetch`. |
-| GET | `/api/auth/google/callback` | Návrat z Googlu. Ověří přihlášení, nastaví session cookie a přesměruje na frontend. Při chybě přesměruje na `/login?error=<kód>`. |
-| GET | `/api/auth/me` | Přihlášený uživatel. |
-| POST | `/api/auth/logout` | Odhlášení, smaže session cookie. Odpověď `204` bez těla. |
-| POST | `/api/auth/demo` | Pouze při izolovaném lokálním demo běhu. JSON `{ "account": "jan" }` (nebo `petr`, `moderator`), povolený lokální origin a odpověď `204` s session cookie. |
+| Metoda | Adresa                      | Popis                                                                                                                                                      |
+| ------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/auth/google`          | Přesměruje na přihlášení Google (OAuth 2.0 / OpenID Connect s PKCE). Volá se přesměrováním celé stránky, ne `fetch`.                                       |
+| GET    | `/api/auth/google/callback` | Návrat z Googlu. Ověří přihlášení, nastaví session cookie a přesměruje na frontend. Při chybě přesměruje na `/login?error=<kód>`.                          |
+| GET    | `/api/auth/me`              | Přihlášený uživatel.                                                                                                                                       |
+| POST   | `/api/auth/logout`          | Odhlášení, smaže session cookie. Odpověď `204` bez těla.                                                                                                   |
+| POST   | `/api/auth/demo`            | Pouze při izolovaném lokálním demo běhu. JSON `{ "account": "jan" }` (nebo `petr`, `moderator`), povolený lokální origin a odpověď `204` s session cookie. |
 
 `GET /api/auth/me` – dtoOut:
 
@@ -132,9 +132,9 @@ scene    { id, storyId, name, content, type: "initial" | "regular" | "final",
 
 Detail příběhu. Koncept vidí jen autor a `Authorities`, ostatním se tváří jako neexistující. Scény dostane jen autor a `Authorities`, ostatní hráči jen jejich počet (aby se neprozradil děj).
 
-| dtoIn | Typ | |
-| --- | --- | --- |
-| `id` | ObjectId | povinné |
+| dtoIn         | Typ            |                                                   |
+| ------------- | -------------- | ------------------------------------------------- |
+| `id`          | ObjectId       | povinné                                           |
 | `sceneOffset` | celé číslo ≥ 0 | od které scény (výchozí 0), viz `nextSceneOffset` |
 
 dtoOut: `{ story, sceneList?, nextSceneOffset?, uuAppErrorMap }`, počet scén je v `story.sceneCount`. Scény se vrací po stránkách (max. 250 scén nebo ~3 MiB). Pokud je `nextSceneOffset`, klient si načte další část. Klient při stránkování ověřuje počet scén, jejich jedinečná ID, stav a čas poslední změny příběhu.
@@ -145,32 +145,33 @@ Chyby: `404 storyNotFound`, `500 storyLoadFailed`.
 
 Příběhy přihlášeného autora (Moje příběhy).
 
-| dtoIn | Typ | |
-| --- | --- | --- |
-| `state` | `draft` \| `published` | filtr podle stavu |
-| `name` | text ≤ 120 | hledání v názvu |
-| `genre` | text ≤ 50 | filtr podle žánru |
-| `sort` | `updated` \| `newest` \| `oldest` \| `name` | řazení |
-| `includeGenres` | `true` \| `false` | vrátit i seznam žánrů autora |
-| `pageIndex`, `pageSize` | | výchozí `pageSize` 20 |
+| dtoIn                   | Typ                                         |                              |
+| ----------------------- | ------------------------------------------- | ---------------------------- |
+| `state`                 | `draft` \| `published`                      | filtr podle stavu            |
+| `name`                  | text ≤ 120                                  | hledání v názvu              |
+| `genre`                 | text ≤ 50                                   | filtr podle žánru            |
+| `sort`                  | `updated` \| `newest` \| `oldest` \| `name` | řazení                       |
+| `includeGenres`         | `true` \| `false`                           | vrátit i seznam žánrů autora |
+| `pageIndex`, `pageSize` |                                             | výchozí `pageSize` 20        |
 
 dtoOut: `{ itemList: [story + sceneCount], pageInfo, genreList?, uuAppErrorMap }`. Chyby: `500 storyListFailed`.
 
 ### `POST /api/stories/story/create`
 
-| dtoIn | Typ | |
-| --- | --- | --- |
-| `name` | text 1–100 | povinné |
-| `description` | text ≤ 1000 | |
-| `genre` | text ≤ 50 nebo `null` | |
-| `requestKey` | 32 hex znaků | viz [Opakované odeslání](#opakované-odeslání-requestkey) |
+| dtoIn         | Typ                   |                                                          |
+| ------------- | --------------------- | -------------------------------------------------------- |
+| `name`        | text 1–100            | povinné                                                  |
+| `description` | text ≤ 1000           |                                                          |
+| `genre`       | text ≤ 50 nebo `null` |                                                          |
+| `requestKey`  | 32 hex znaků          | viz [Opakované odeslání](#opakované-odeslání-requestkey) |
 
 dtoOut `201`: `{ story, uuAppErrorMap }` – nový koncept. Chyby: `400 invalidDtoIn`, `409 requestKeyConflict`, `500 storyCreateFailed`.
 
 ### `POST /api/stories/story/update`
 
-Úprava názvu, popisu a žánru konceptu. dtoIn: `id` (povinné), `name` (povinné), `description`, `genre`.
-dtoOut: `{ story, uuAppErrorMap }`. Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable`, `500 storyUpdateFailed`.
+Úprava názvu, popisu a žánru konceptu. dtoIn: `id` (povinné), `name` (povinné), `description`, `genre`, `expectedUpdatedAt`.
+Editor posílá v `expectedUpdatedAt` původní hodnotu `story.updatedAt` (UTC s milisekundami). Starší klienti mohou pole vynechat, pak server nemůže ověřit, jakou verzi načetli.
+dtoOut: `{ story, uuAppErrorMap }`. Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 storyChanged`, `500 storyUpdateFailed`.
 
 ### `POST /api/stories/story/publish`
 
@@ -184,7 +185,8 @@ Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyAlreadyPublished`
 {
   "code": "publishCheckFailed",
   "details": {
-    "storyId": "…", "errorCount": 2,
+    "storyId": "…",
+    "errorCount": 2,
     "issueList": [
       { "code": "missingFinalScene", "sceneId": null },
       { "code": "deadEndScene", "sceneId": "…" }
@@ -208,21 +210,22 @@ Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable` (del
 
 ### `POST /api/stories/scene/create`
 
-| dtoIn | Typ | |
-| --- | --- | --- |
-| `storyId` | ObjectId | povinné |
-| `name` | text 1–120 | povinné |
-| `content` | text ≤ 10 000, ne jen mezery | povinné |
-| `type` | `initial` \| `regular` \| `final` | povinné |
-| `requestKey` | 32 hex znaků | |
+| dtoIn        | Typ                               |         |
+| ------------ | --------------------------------- | ------- |
+| `storyId`    | ObjectId                          | povinné |
+| `name`       | text 1–120                        | povinné |
+| `content`    | text ≤ 10 000, ne jen mezery      | povinné |
+| `type`       | `initial` \| `regular` \| `final` | povinné |
+| `requestKey` | 32 hex znaků                      |         |
 
 dtoOut `201`: `{ scene, uuAppErrorMap }`.
 Chyby: `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 initialSceneAlreadyExists`, `409 requestKeyConflict`, `500 sceneCreateFailed`.
 
 ### `POST /api/stories/scene/update`
 
-dtoIn: `id`, `name`, `content`, `type` (vše povinné). dtoOut: `{ scene, uuAppErrorMap }`.
-Chyby: `404 sceneNotFound`, `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 initialSceneAlreadyExists`, `409 finalSceneHasDecisions` (koncová scéna nesmí mít rozhodnutí), `500 sceneUpdateFailed`.
+dtoIn: `id`, `name`, `content`, `type` (povinné), `expectedUpdatedAt` (nepovinné). dtoOut: `{ scene, uuAppErrorMap }`.
+Editor posílá v `expectedUpdatedAt` původní hodnotu `scene.updatedAt` (UTC s milisekundami). Pokud se scéna mezitím změnila, server zápis odmítne. Pro starší klienty bez tohoto pole nelze ověřit, zda načetli aktuální verzi.
+Chyby: `404 sceneNotFound`, `404 storyNotFound`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 sceneChanged`, `409 initialSceneAlreadyExists`, `409 finalSceneHasDecisions` (koncová scéna nesmí mít rozhodnutí), `500 sceneUpdateFailed`.
 
 ### `POST /api/stories/scene/delete`
 
@@ -233,14 +236,14 @@ Chyby: `404 sceneNotFound`, `404 storyNotFound`, `403 userNotAuthorized`, `409 s
 
 ### `POST /api/stories/decision/create`, `decision/update`, `decision/delete`
 
-| Příkaz | dtoIn |
-| --- | --- |
-| `decision/create` | `sceneId`, `text` (1–255), `targetSceneId`, `requestKey` |
-| `decision/update` | `sceneId`, `decisionId`, `text`, `targetSceneId` |
-| `decision/delete` | `sceneId`, `decisionId` |
+| Příkaz            | dtoIn                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| `decision/create` | `sceneId`, `text` (1–255), `targetSceneId`, `requestKey`                                                        |
+| `decision/update` | `sceneId`, `decisionId`, `text`, `targetSceneId`, `expectedUpdatedAt` (nepovinný čas `updatedAt` výchozí scény) |
+| `decision/delete` | `sceneId`, `decisionId`                                                                                         |
 
 dtoOut: `{ scene, uuAppErrorMap }` – výchozí scéna s aktuálním seznamem rozhodnutí (`201` u create).
-Chyby: `404 sceneNotFound`, `404 decisionNotFound`, `404 storyNotFound`, `404 targetSceneNotFound`, `400 targetSceneSameAsSource`, `400 targetSceneDifferentStory`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 finalSceneDecisionForbidden`, `409 decisionLimitExceeded`, `409 requestKeyConflict`, `500 decisionCreateFailed` / `decisionUpdateFailed` / `decisionDeleteFailed`.
+Chyby: `404 sceneNotFound`, `404 decisionNotFound`, `404 storyNotFound`, `404 targetSceneNotFound`, `400 targetSceneSameAsSource`, `400 targetSceneDifferentStory`, `403 userNotAuthorized`, `409 storyNotEditable`, `409 decisionChanged`, `409 finalSceneDecisionForbidden`, `409 decisionLimitExceeded`, `409 requestKeyConflict`, `500 decisionCreateFailed` / `decisionUpdateFailed` / `decisionDeleteFailed`.
 
 ---
 
@@ -302,12 +305,12 @@ Profily `Users` a `Authorities`.
 
 Vyhledávání v katalogu publikovaných příběhů podle názvu. Koncepty se nikdy nevrací. Prázdný výsledek není chyba.
 
-| dtoIn | Typ | |
-| --- | --- | --- |
-| `query` | text ≤ 120 | hledaný výraz, prázdný = všechny publikované příběhy |
-| `genre` | text ≤ 50 | filtr podle žánru |
-| `includeGenres` | `true` \| `false` | vrátit i seznam žánrů v katalogu |
-| `pageIndex`, `pageSize` | | výchozí `pageSize` 20 |
+| dtoIn                   | Typ               |                                                      |
+| ----------------------- | ----------------- | ---------------------------------------------------- |
+| `query`                 | text ≤ 120        | hledaný výraz, prázdný = všechny publikované příběhy |
+| `genre`                 | text ≤ 50         | filtr podle žánru                                    |
+| `includeGenres`         | `true` \| `false` | vrátit i seznam žánrů v katalogu                     |
+| `pageIndex`, `pageSize` |                   | výchozí `pageSize` 20                                |
 
 dtoOut: `{ itemList: [ { id, name, description, genre, state, publishedAt, averageRating, ratingCount, authorName } ], pageInfo, genreList?, uuAppErrorMap }`.
 Chyby: `500 storySearchFailed`.
@@ -339,13 +342,13 @@ Varování `storyIndexUpdateFailed` znamená, že hodnocení bylo uloženo, ale 
 
 Jen profil `Authorities` (ověřuje gateway i služba). Stránkovaný seznam záznamů od nejnovějších; samo čtení se neaudituje.
 
-| dtoIn | Typ |
-| --- | --- |
-| `actorId` | text ≤ 200 |
-| `storyId` | ObjectId |
-| `entityType` | `story` \| `scene` \| `decision` \| `playthrough` \| `rating` \| `profile` |
-| `result` | `success` \| `denied` \| `error` |
-| `pageIndex`, `pageSize` | výchozí `pageSize` 20, max. 100 |
+| dtoIn                   | Typ                                                                        |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `actorId`               | text ≤ 200                                                                 |
+| `storyId`               | ObjectId                                                                   |
+| `entityType`            | `story` \| `scene` \| `decision` \| `playthrough` \| `rating` \| `profile` |
+| `result`                | `success` \| `denied` \| `error`                                           |
+| `pageIndex`, `pageSize` | výchozí `pageSize` 20, max. 100                                            |
 
 dtoOut: `{ itemList: [ { id, at, actorId, actorName, actorProfiles, operation, entityType, entityId, storyId, result, errorCode?, detail? } ], pageInfo, uuAppErrorMap }`.
 Chyby: `403 userNotAuthorized`, `500 auditListFailed`.
@@ -356,25 +359,25 @@ Chyby: `403 userNotAuthorized`, `500 auditListFailed`.
 
 Bez přihlášení.
 
-| Metoda | Adresa | Popis |
-| --- | --- | --- |
-| GET | `/api/health` | Gateway běží: `{ status: "ok", time }`. |
-| GET | `/api/ready` | Gateway i služby (story, gameplay, discovery, audit) jsou připravené; jinak `503 DEPENDENCY_UNAVAILABLE`. |
-| GET | `/api/ready?database=true` | Navíc ověří připojení každé služby k databázi. |
+| Metoda | Adresa                     | Popis                                                                                                     |
+| ------ | -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/health`              | Gateway běží: `{ status: "ok", time }`.                                                                   |
+| GET    | `/api/ready`               | Gateway i služby (story, gameplay, discovery, audit) jsou připravené; jinak `503 DEPENDENCY_UNAVAILABLE`. |
+| GET    | `/api/ready?database=true` | Navíc ověří připojení každé služby k databázi.                                                            |
 
 ---
 
 ## 8. Přehled chybových kódů
 
-| HTTP | Kódy |
-| --- | --- |
-| 400 | `invalidDtoIn`, `INVALID_JSON`, `INVALID_URL`, `targetSceneSameAsSource`, `targetSceneDifferentStory` |
-| 401 | `NOT_AUTHENTICATED`, `SESSION_CHANGED` |
-| 403 | `userNotAuthorized`, `ownStoryRatingForbidden` |
-| 404 | `NOT_FOUND`, `storyNotFound`, `sceneNotFound`, `decisionNotFound`, `targetSceneNotFound`, `playthroughNotFound`, `storyUnavailable` |
-| 409 | `storyNotEditable`, `storyAlreadyPublished`, `storyChanged`, `publishCheckFailed`, `initialSceneAlreadyExists`, `finalSceneHasDecisions`, `finalSceneDecisionForbidden`, `sceneIsInitial`, `sceneHasIncomingDecisions`, `decisionLimitExceeded`, `requestKeyConflict`, `storyNotPublished`, `initialSceneNotFound`, `playthroughInProgress`, `playthroughNotInProgress`, `playthroughChanged`, `playthroughAbandoned`, `historyLimitExceeded`, `playthroughNotFinished`, `ratingAlreadyExists` |
-| 413 / 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_ENCODING`, `UNSUPPORTED_CHARSET` |
-| 500 | `INTERNAL_ERROR`, `*Failed` (např. `storyCreateFailed`, `decisionSaveFailed`, `ratingSaveFailed`) |
-| 502 | `SERVICE_UNAVAILABLE`, `INVALID_SERVICE_RESPONSE` |
-| 503 | `DATABASE_UNAVAILABLE`, `DEPENDENCY_UNAVAILABLE`, `AUTH_NOT_CONFIGURED`, `sceneLoadFailed`, `playthroughListFailed`, `ratingSaveFailed` |
-| 504 | `SERVICE_TIMEOUT` |
+| HTTP      | Kódy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `invalidDtoIn`, `INVALID_JSON`, `INVALID_URL`, `targetSceneSameAsSource`, `targetSceneDifferentStory`                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 401       | `NOT_AUTHENTICATED`, `SESSION_CHANGED`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 403       | `userNotAuthorized`, `ownStoryRatingForbidden`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 404       | `NOT_FOUND`, `storyNotFound`, `sceneNotFound`, `decisionNotFound`, `targetSceneNotFound`, `playthroughNotFound`, `storyUnavailable`                                                                                                                                                                                                                                                                                                                                                                                               |
+| 409       | `storyNotEditable`, `storyAlreadyPublished`, `storyChanged`, `sceneChanged`, `decisionChanged`, `publishCheckFailed`, `initialSceneAlreadyExists`, `finalSceneHasDecisions`, `finalSceneDecisionForbidden`, `sceneIsInitial`, `sceneHasIncomingDecisions`, `decisionLimitExceeded`, `requestKeyConflict`, `storyNotPublished`, `initialSceneNotFound`, `playthroughInProgress`, `playthroughNotInProgress`, `playthroughChanged`, `playthroughAbandoned`, `historyLimitExceeded`, `playthroughNotFinished`, `ratingAlreadyExists` |
+| 413 / 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_ENCODING`, `UNSUPPORTED_CHARSET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 500       | `INTERNAL_ERROR`, `*Failed` (např. `storyCreateFailed`, `decisionSaveFailed`, `ratingSaveFailed`)                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 502       | `SERVICE_UNAVAILABLE`, `INVALID_SERVICE_RESPONSE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 503       | `DATABASE_UNAVAILABLE`, `DEPENDENCY_UNAVAILABLE`, `AUTH_NOT_CONFIGURED`, `sceneLoadFailed`, `playthroughListFailed`, `ratingSaveFailed`                                                                                                                                                                                                                                                                                                                                                                                           |
+| 504       | `SERVICE_TIMEOUT`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
