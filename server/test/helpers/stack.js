@@ -34,7 +34,7 @@ export function useStack(prefix, { seed = true, serveClient = false } = {}) {
   const sessionSecret = `${prefix}-test-session-secret-0123456789`;
   const servers = [];
   const clients = {};
-  const stack = { token, clients, urls: {} };
+  const stack = { token, sessionSecret, clients, urls: {} };
   let mongo, client;
 
   stack.db = (service) => client.db(`${prefix}_${service}`);
