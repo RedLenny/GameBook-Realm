@@ -46,6 +46,12 @@ function Editor({ story, sceneList }) {
   const scenes = sceneList ?? [];
   const selected = scenes.find((scene) => scene.id === selectedId);
   const select = (id) => setParams(id ? { scene: id } : {}, { replace: true });
+  // For links below the scene detail (graph, publication issues): also bring the detail into view.
+  const showScene = (id) => {
+    select(id);
+    detail.current?.focus({ preventScroll: true });
+    detail.current?.scrollIntoView?.({ block: 'nearest' });
+  };
   const own = Boolean(user && story.authorId === user.id && Array.isArray(sceneList));
   const canRead = own || (hasProfile('Authorities') && Array.isArray(sceneList));
   const draft = story.state === 'draft';
@@ -119,7 +125,6 @@ function Editor({ story, sceneList }) {
           Koncept jiného autora je pouze ke čtení.
         </Alert>
       )}
-      {editable && <PublicationIssues issues={publishIssues} scenes={scenes} onSelect={select} />}
       {editable && addingScene && (
         <SceneForm
           dialog
@@ -162,17 +167,8 @@ function Editor({ story, sceneList }) {
           )}
         </Box>
       </Box>
-      {scenes.length > 0 && (
-        <StoryGraph
-          scenes={scenes}
-          selectedId={selected?.id}
-          onSelect={(id) => {
-            select(id);
-            detail.current?.focus({ preventScroll: true });
-            detail.current?.scrollIntoView?.({ block: 'nearest' });
-          }}
-        />
-      )}
+      {editable && <PublicationIssues issues={publishIssues} scenes={scenes} onSelect={showScene} />}
+      {scenes.length > 0 && <StoryGraph scenes={scenes} selectedId={selected?.id} onSelect={showScene} />}
     </>
   );
 }

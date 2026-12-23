@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Alert, AlertTitle, Box, Button } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isUncertainWrite } from '../api/apiClient.js';
@@ -14,10 +15,18 @@ const issueText = {
   deadEndScene: 'Z této scény nevede cesta k žádnému konci.',
 };
 
+// Shown right above the story graph. The publish button is at the top of the editor, so a failed check
+// scrolls the page here; the author then sees the problems together with the graph.
 export function PublicationIssues({ issues, scenes, onSelect }) {
+  const box = useRef(null);
+  useEffect(() => {
+    if (!issues.length) return;
+    box.current?.focus({ preventScroll: true });
+    box.current?.scrollIntoView?.({ block: 'start' });
+  }, [issues]);
   if (!issues.length) return null;
   return (
-    <Alert severity="error" sx={{ mb: 3 }}>
+    <Alert ref={box} tabIndex={-1} severity="error" sx={{ mt: 3, scrollMarginTop: 120 }}>
       <AlertTitle>Příběh nelze publikovat</AlertTitle>
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
         {issues.map(({ code, sceneId, decisionId, message }) => {

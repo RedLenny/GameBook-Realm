@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { sceneLimits } from '../api/limits.js';
@@ -225,14 +225,22 @@ function FinalSceneNotice({ scene, onChanged }) {
 
 export default function AddDecisionButton({ scene, sceneList, onSaved }) {
   const [open, setOpen] = useState(false);
-  const [typeChanged, setTypeChanged] = useState(false);
+  // After the type change the add button replaces the focused one, so keyboard users continue from it.
+  // A ref and not state: the refreshed scene can be rendered before a state set just before it.
+  const addButton = useRef(null);
+  const focusAddButton = useRef(false);
+  useEffect(() => {
+    if (scene.type === 'final' || !focusAddButton.current) return;
+    focusAddButton.current = false;
+    addButton.current?.focus();
+  }, [scene.type]);
   const targets = sceneList.filter((item) => item.id !== scene.id && item.storyId === scene.storyId);
   if (scene.type === 'final') {
     return (
       <FinalSceneNotice
         scene={scene}
         onChanged={() => {
-          setTypeChanged(true);
+          focusAddButton.current = true;
           onSaved();
         }}
       />
@@ -249,14 +257,7 @@ export default function AddDecisionButton({ scene, sceneList, onSaved }) {
   }
   return (
     <>
-      {/* After the type change this button replaces the focused one, so keyboard users continue from here. */}
-      <Button
-        variant="outlined"
-        autoFocus={typeChanged}
-        startIcon={<AddIcon />}
-        onClick={() => setOpen(true)}
-        sx={{ mt: 2 }}
-      >
+      <Button variant="outlined" ref={addButton} startIcon={<AddIcon />} onClick={() => setOpen(true)} sx={{ mt: 2 }}>
         Přidat rozhodnutí
       </Button>
       {open && (

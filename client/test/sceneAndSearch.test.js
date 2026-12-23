@@ -420,6 +420,15 @@ test('publishing shows links to invalid scenes and locks the editor after a succ
   await click('Publikovat');
   await settle(() => /Přidejte alespoň jednu koncovou scénu/.test(text()));
   await settle(() => Boolean(button('Jiná scéna')));
+  const issues = [...document.querySelectorAll('[role="alert"]')].find((item) =>
+    /nelze publikovat/.test(item.textContent),
+  );
+  assert.equal(
+    issues.nextElementSibling.getAttribute('aria-label'),
+    'Graf příběhu',
+    'issues are right above the graph',
+  );
+  assert.ok(document.activeElement === issues, 'the focus moves to the issues');
   await click('Jiná scéna');
   await settle(() => document.querySelector('section[aria-label="Scéna Jiná scéna"]'));
   assert.equal((await act(() => mockApi.storyGet(story.id))).story.state, 'draft');
